@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-11-28
+
+### Added
+
+- **Youth classes fill themselves.** Load Data now adds each new youth intake at your club to the class of its in-game year, and creates the class when needed. A player counts as intake when FM generated him, he is 17 or younger, your club owns him, and he was not in the game at your previous Load Data, so a youngster you bought is left out. On upgrade, the classes of past intakes are filled from the snapshots you kept. The first Load Data of a save has nothing to compare with, so players already in your academy can still be added by hand, and an intake you first load after the following New Year joins the later class.
+- **Career figures on the Youth tab.** Appearances, goals, and assists now come from the season stats of your linked FM save, and **Graduates** now fills in: a player is a graduate with one competitive appearance. Each Load Data and **Refresh stats** carries the figures forward. They count each season as it was last read, so they can fall short of FM's, they start at the first season the app has stats for, and they include B-team league matches.
+- **Departures show on their own.** A youth player who left is listed under **Sold** with his new club, or under **Released** when he has no club or is no longer in the game. Use **Sell** to add the fee, which opens with the club filled in, or **Release** when he left on a free. What you record always wins, and **Clear record** returns him to what the snapshot shows.
+
+### Changed
+
+- **Empty Youth classes are gone.** A save no longer gets a fixed Class of 2025 or one class for every year you loaded data. Existing classes of that kind are removed when they hold no player, and every class can now be deleted.
+
+### Removed
+
+- **The Youth Academy CSV upload** in My Club, because FM27 cannot export it. Career figures imported from CSV earlier are deleted on upgrade.
+- **International caps** on the Youth tab, which only that CSV supplied.
+
 ## [0.40.0] - 2026-11-27
 
 ### Changed
