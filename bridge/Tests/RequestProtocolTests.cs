@@ -1039,6 +1039,128 @@ public sealed class RequestProtocolTests
         }
     }
 
+    [Fact]
+    public void Accept_preserves_a_shortlist_request()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
+            WriteBoostRequest(path, ShortlistRequest(now, "ValueScout 13 Jul 2027", 77, 78));
+
+            Assert.True(RequestAcceptance.TryAccept(path, now, Ttl, out var request, out _, out _));
+            Assert.Equal(
+                (BridgeProtocol.OperationCreatePlayerShortlist, "scan-1", (uint?)439u, "ValueScout 13 Jul 2027"),
+                (request.Operation, request.SourceRequestId, request.ClubUid, request.ShortlistName));
+            Assert.Equal(new uint[] { 77, 78 }, request.ShortlistPlayerUids);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("no-club", "clubUid is required for a shortlist")]
+    [InlineData("no-name", "shortlistName must be 1 through 60 characters")]
+    [InlineData("long-name", "shortlistName must be 1 through 60 characters")]
+    [InlineData("two-line-name", "shortlistName must be 1 through 60 characters")]
+    [InlineData("padded-name", "shortlistName must be 1 through 60 characters")]
+    [InlineData("no-players", "shortlistPlayerUids must list 1 through 3000 players")]
+    [InlineData("too-many-players", "shortlistPlayerUids must list 1 through 3000 players")]
+    [InlineData("duplicate", "each shortlist player needs a distinct playerUid")]
+    [InlineData("squad-moves", "a shortlist takes only the club, the name, and the players")]
+    public void Accept_rejects_an_invalid_shortlist_request(string defect, string expected)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
+            var valid = ShortlistRequest(now, "ValueScout 13 Jul 2027", 77, 78);
+            WriteBoostRequest(
+                path,
+                new BridgeRequest
+                {
+                    ProtocolVersion = valid.ProtocolVersion,
+                    RequestId = valid.RequestId,
+                    CreatedAtUtc = now,
+                    Operation = valid.Operation,
+                    SourceRequestId = valid.SourceRequestId,
+                    ClubUid = defect == "no-club" ? null : valid.ClubUid,
+                    SquadMoves = defect == "squad-moves" ? Moves((77, "youth")) : null,
+                    ShortlistName = defect switch
+                    {
+                        "no-name" => null,
+                        "long-name" => new string('a', 61),
+                        "two-line-name" => "Value\nScout",
+                        "padded-name" => " ValueScout",
+                        _ => valid.ShortlistName,
+                    },
+                    ShortlistPlayerUids = defect switch
+                    {
+                        "no-players" => Array.Empty<uint>(),
+                        "too-many-players" => Enumerable.Range(1, 3001).Select(uid => (uint)uid).ToArray(),
+                        "duplicate" => new uint[] { 77, 77 },
+                        _ => valid.ShortlistPlayerUids,
+                    },
+                });
+
+            Assert.False(RequestAcceptance.TryAccept(path, now, Ttl, out _, out var reason, out _));
+            Assert.Contains(expected, reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Accept_rejects_shortlist_fields_on_a_training_request()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
+            var valid = TrainingRequest(now, Training(77, focus: 19));
+            WriteBoostRequest(
+                path,
+                new BridgeRequest
+                {
+                    ProtocolVersion = valid.ProtocolVersion,
+                    RequestId = valid.RequestId,
+                    CreatedAtUtc = now,
+                    Operation = valid.Operation,
+                    SourceRequestId = valid.SourceRequestId,
+                    ClubUid = valid.ClubUid,
+                    TrainingChanges = valid.TrainingChanges,
+                    ShortlistPlayerUids = new uint[] { 77 },
+                });
+
+            Assert.False(RequestAcceptance.TryAccept(path, now, Ttl, out _, out var reason, out _));
+            Assert.Contains("training changes take only the club and the players' training", reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static BridgeRequest ShortlistRequest(DateTimeOffset now, string name, params uint[] playerUids) =>
+        new()
+        {
+            ProtocolVersion = BridgeProtocol.ProtocolVersion,
+            RequestId = "shortlist-1",
+            CreatedAtUtc = now,
+            Operation = BridgeProtocol.OperationCreatePlayerShortlist,
+            SourceRequestId = "scan-1",
+            ClubUid = 439,
+            ShortlistName = name,
+            ShortlistPlayerUids = playerUids,
+        };
+
     private static BridgeRequest TrainingRequest(DateTimeOffset now, params TrainingChangeItem[] changes) =>
         new()
         {

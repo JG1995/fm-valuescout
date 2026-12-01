@@ -58,4 +58,10 @@ public sealed class BridgeStatus
 
     /// <summary>Per-player outcomes of the last training request, when applicable.</summary>
     public TrainingResult? Training { get; init; }
+
+    /// <summary>Whether the live player index and FM's shortlist events and channels are all available.</summary>
+    public bool? ShortlistsSupported { get; init; }
+
+    /// <summary>The outcome of the last shortlist request, when applicable.</summary>
+    public ShortlistResult? Shortlist { get; init; }
 }

@@ -8,6 +8,7 @@ using FmDataBridge.Mutations;
 using FmDataBridge.Output;
 using FmDataBridge.Protocol;
 using FmDataBridge.Scanning;
+using FmDataBridge.Shortlists;
 using FmDataBridge.StaffLimits;
 using FmDataBridge.Training;
 
@@ -58,6 +59,8 @@ public class Plugin : BasePlugin
     private static readonly StaffLimitsOperationService StaffLimits = new(Layouts, PlayerMutationIndex, GameActions);
 
     private static readonly TrainingOperationService Training = new(Layouts, PlayerMutationIndex, GameActions);
+
+    private static readonly ShortlistOperationService Shortlists = new(Layouts, PlayerMutationIndex, GameActions);
 
     public override void Load()
     {
@@ -246,6 +249,10 @@ public class Plugin : BasePlugin
                 else if (acceptedRequest.Operation == BridgeProtocol.OperationApplyTraining)
                 {
                     RunTraining(bridgeDirectory, acceptedRequest, cancelToken);
+                }
+                else if (acceptedRequest.Operation == BridgeProtocol.OperationCreatePlayerShortlist)
+                {
+                    RunShortlist(bridgeDirectory, acceptedRequest, cancelToken);
                 }
                 else
                 {
@@ -1022,6 +1029,93 @@ public class Plugin : BasePlugin
             _ => "the training changes failed; check training in FM",
         };
 
+    private static void RunShortlist(
+        string bridgeDirectory,
+        BridgeRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var reader = new WindowsMemoryReader();
+            var modules = ModulePresence.FromBounds(reader.LocateKnownModules());
+            WriteStatus(
+                bridgeDirectory,
+                BridgeProtocol.StateScanning,
+                modules,
+                requestId: request.RequestId,
+                playersFound: null,
+                error: null,
+                playerBoostsSupported: false);
+
+            if (cancellationToken.IsCancellationRequested
+                || !GameVersionDetector.TryDetectFromCurrentProcess(out var gameVersion)
+                || string.IsNullOrWhiteSpace(gameVersion))
+            {
+                WriteStatus(
+                    bridgeDirectory,
+                    BridgeProtocol.StateFailed,
+                    modules,
+                    requestId: request.RequestId,
+                    playersFound: null,
+                    error: "the shortlist could not start; retry",
+                    playerBoostsSupported: false);
+                return;
+            }
+
+            var result = Shortlists.Execute(request, gameVersion, reader);
+            if (!result.Succeeded)
+            {
+                Log.LogWarning($"Shortlist failed: {result.Failure} {result.Detail}");
+            }
+
+            WriteStatus(
+                bridgeDirectory,
+                result.Succeeded ? BridgeProtocol.StateReady : BridgeProtocol.StateFailed,
+                modules,
+                requestId: request.RequestId,
+                playersFound: null,
+                error: result.Succeeded ? null : ShortlistFailureMessage(result.Failure, result.Detail),
+                playerBoostsSupported: PlayerBoosts.HasSupportedLiveIndex(gameVersion),
+                staffBoostsSupported: StaffBoosts.HasSupportedLiveIndex(gameVersion),
+                shortlist: result.Result);
+        }
+        catch (Exception ex)
+        {
+            Log.LogError($"Shortlist crashed: {ex}");
+            try
+            {
+                WriteStatus(
+                    bridgeDirectory,
+                    BridgeProtocol.StateFailed,
+                    DetectModulesBestEffort(),
+                    requestId: request.RequestId,
+                    playersFound: null,
+                    error: "the shortlist failed unexpectedly; check your shortlists in FM");
+            }
+            catch
+            {
+                // ignored — status best-effort
+            }
+        }
+    }
+
+    private static string ShortlistFailureMessage(ShortlistFailure failure, string? detail) =>
+        failure switch
+        {
+            ShortlistFailure.InvalidRequest => "invalid shortlist request; update the app and retry",
+            ShortlistFailure.UnsupportedGameBuild =>
+                "this FM build is not supported for shortlists; update the bridge plugin and Load Data",
+            ShortlistFailure.NoLiveScan => "Load Data again before sending a shortlist",
+            ShortlistFailure.SourceRequestMismatch => "Load Data again before sending a shortlist",
+            ShortlistFailure.ClubNotFound => "the managed club was not found in FM; Load Data again",
+            ShortlistFailure.ManagerNotFound => "your manager was not found in FM; update the bridge plugin",
+            ShortlistFailure.ShortlistsUnavailable =>
+                "FM's shortlists are unavailable in this game build; update the bridge plugin",
+            ShortlistFailure.DispatchFailed =>
+                $"{detail ?? "FM did not finish the shortlist"}; check your shortlists in FM",
+            _ => "the shortlist failed; check your shortlists in FM",
+        };
+
     /// <summary>
     /// game_plugin.dll may appear after plugin Load; rewrite status module flags without changing state.
     /// </summary>
@@ -1063,7 +1157,8 @@ public class Plugin : BasePlugin
             squadMoves: current.SquadMoves,
             staffChanges: current.StaffChanges,
             staffLimits: current.StaffLimits,
-            training: current.Training);
+            training: current.Training,
+            shortlist: current.Shortlist);
     }
 
     private static void TryDeleteForceScanFlag(string bridgeDirectory)
@@ -1107,7 +1202,8 @@ public class Plugin : BasePlugin
         SquadMoveResult? squadMoves = null,
         StaffChangeResult? staffChanges = null,
         StaffLimitsResult? staffLimits = null,
-        TrainingResult? training = null)
+        TrainingResult? training = null,
+        ShortlistResult? shortlist = null)
     {
         var status = new BridgeStatus
         {
@@ -1145,6 +1241,12 @@ public class Plugin : BasePlugin
                 ? live && GameActions.TrainingAvailable
                 : null,
             Training = training,
+            // Shortlists find the manager and the players in the live player index, send FM's own
+            // events, and read the result through FM's channels.
+            ShortlistsSupported = playerBoostsSupported is { } indexed
+                ? indexed && GameActions.ShortlistsAvailable
+                : null,
+            Shortlist = shortlist,
         };
         StatusWriter.Write(bridgeDirectory, status);
     }

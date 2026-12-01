@@ -55,6 +55,12 @@ public sealed class BridgeRequest
 
     /// <summary>The players of <see cref="ClubUid"/> whose individual training a training request sets.</summary>
     public IReadOnlyList<TrainingChangeItem>? TrainingChanges { get; init; }
+
+    /// <summary>The name of the player shortlist a shortlist request creates in FM.</summary>
+    public string? ShortlistName { get; init; }
+
+    /// <summary>The players a shortlist request puts on the new list, from any club.</summary>
+    public IReadOnlyList<uint>? ShortlistPlayerUids { get; init; }
 }
 
 /// <summary>One player to move to the club's team at a level: senior, reserve, or youth.</summary>
