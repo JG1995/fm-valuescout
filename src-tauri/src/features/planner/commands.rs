@@ -1318,6 +1318,8 @@ pub struct SquadFmTrainingPlayerDto {
     pub player_uid: i64,
     pub name: String,
     pub age: Option<i64>,
+    /// The positions he is fully familiar with, in name order.
+    pub positions: Vec<String>,
     /// His Planner slot; absent for a player in no slot.
     pub slot: Option<SquadFmTrainingSlotDto>,
     /// The slot whose roles he trains; absent for a player whose roles FM keeps.
@@ -1340,6 +1342,7 @@ impl From<FmTrainingChange> for SquadFmTrainingPlayerDto {
             player_uid: planned.player_uid,
             name: planned.name,
             age: planned.age,
+            positions: planned.positions,
             slot: planned.slot.map(|slot| SquadFmTrainingSlotDto {
                 team: slot.team.as_str(),
                 team_name: slot.team_name,

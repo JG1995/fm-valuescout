@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal/modal";
 import { Panel } from "@/components/ui/panel/panel";
 import { TableSkeleton } from "@/components/ui/skeleton/skeleton";
 import { StatusChip } from "@/components/ui/status-chip/status-chip";
+import { orderedPositions } from "@/utils/position-order";
 import {
   applyFmTraining,
   fmTrainingQueryOptions,
@@ -388,6 +389,9 @@ export function TrainingWorkspace({
                     Plays
                   </th>
                   <th scope="col" className={headingClass}>
+                    Positions
+                  </th>
+                  <th scope="col" className={headingClass}>
                     Develops as
                   </th>
                   <th scope="col" className={headingClass}>
@@ -406,7 +410,7 @@ export function TrainingWorkspace({
                   <tr className="border-t border-outline-variant">
                     <th
                       scope="rowgroup"
-                      colSpan={7}
+                      colSpan={8}
                       className="bg-surface-container-high px-3 py-1.5 text-label-md uppercase text-on-surface-variant"
                     >
                       {group.label}
@@ -540,7 +544,10 @@ function TrainingRow({
           {player.name}
         </Link>
         {player.age === null ? null : (
-          <span className="text-on-surface-variant"> · {player.age}</span>
+          // The age stays on the line of the name's last word.
+          <span className="text-on-surface-variant">
+            {`\u00a0·\u00a0${player.age}`}
+          </span>
         )}
       </th>
       <td className="px-3 py-2 font-mono text-mono-sm text-on-surface-variant">
@@ -549,6 +556,12 @@ function TrainingRow({
         ) : (
           <span className="font-sans text-body-sm">No slot</span>
         )}
+      </td>
+      <td className="px-3 py-2 font-mono text-mono-sm text-on-surface-variant">
+        {/* Three positions to a line, so one long list does not widen the column. */}
+        <span className="block max-w-24">
+          {orderedPositions(player.positions).join(", ") || "—"}
+        </span>
       </td>
       <td className="px-3 py-2">
         <DevelopsAsCell

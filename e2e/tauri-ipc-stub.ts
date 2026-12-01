@@ -451,24 +451,24 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
         right_winger: ["AMR", "MR", "AMR", "Inside Forward", "Tracking Wide Midfielder", "right_winger"],
         centre_forward: ["STC", "STC", "ST", "Channel Forward", "Tracking Centre Forward", "centre_forward"],
       };
-      // Each player: where the Planner has him and what he trains there, then the slots he
-      // could grow into as [slot, score now, score at potential, top percent, and true for a
+      // Each player: the positions he is fully familiar with, where the Planner has him and
+      // what he trains there, then the slots he could grow into as [slot, score now, score at potential, top percent, and true for a
       // position to learn], the suggested one first, and what he would be learning there.
       const trainingSquad = [
         {
-          playerUid: 9101, name: "Potential Keeper", age: 19,
+          playerUid: 9101, name: "Potential Keeper", age: 19, positions: ["GK"],
           place: ["senior", "Senior", "Starter", "goalkeeper"],
           planner: { focus: "GK Distribution" },
           grows: [["goalkeeper", 62, 84, 6]],
         },
         {
-          playerUid: 9102, name: "Veteran Full-Back", age: 31,
+          playerUid: 9102, name: "Veteran Full-Back", age: 31, positions: ["WBR", "DR", "DL"],
           place: ["senior", "Senior", "Starter", "right_back"],
           planner: { focus: null },
           grows: [["right_back", 78, 78, 30]],
         },
         {
-          playerUid: 9104, name: "Converted Winger", age: 22,
+          playerUid: 9104, name: "Converted Winger", age: 22, positions: ["AMR", "AMC"],
           place: ["senior", "Senior", "Starter", "right_winger"],
           planner: {
             position: "MR", role: "Inside Winger", focus: "Chance Creation",
@@ -478,7 +478,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           growing: { centre_forward: { learning: { position: "ST", familiarity: 13, outOfPossession: false }, focus: "Chance Conversion" } },
         },
         {
-          playerUid: 9105, name: "Makeshift Centre-Back", age: 24,
+          playerUid: 9105, name: "Makeshift Centre-Back", age: 24, positions: ["MC", "DM"],
           place: ["senior", "Senior", "Backup", "right_centre_back"],
           planner: {
             focus: "Defensive Positioning",
@@ -488,13 +488,13 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           growing: { defensive_midfielder: { focus: "Passing" } },
         },
         {
-          playerUid: 9106, name: "Reserve Playmaker", age: 20,
+          playerUid: 9106, name: "Reserve Playmaker", age: 20, positions: ["MC", "DM", "AMC"],
           place: ["reserves", "Reserves", "1st string", "left_central_midfielder"],
           planner: { focus: "Passing" },
           grows: [["left_central_midfielder", 66, 81, 12], ["defensive_midfielder", 61, 76, 28]],
         },
         {
-          playerUid: 9107, name: "Academy Striker", age: 17,
+          playerUid: 9107, name: "Academy Striker", age: 17, positions: ["AMR", "MR"],
           place: ["youth", "Youth", "1st string", "centre_forward"],
           planner: {
             focus: "Chance Conversion",
@@ -504,7 +504,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           growing: { right_winger: { focus: "Quickness" } },
         },
         {
-          playerUid: 9103, name: "Unread Youngster", age: 18,
+          playerUid: 9103, name: "Unread Youngster", age: 18, positions: ["DL", "WBL", "ML", "AML", "MC"],
           place: null,
           planner: { focus: "Quickness" },
           grows: [["left_back", 55, 79, 15], ["left_winger", 52, 70, 44]],
@@ -532,6 +532,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           playerUid: player.playerUid,
           name: player.name,
           age: player.age,
+          positions: player.positions,
           slot: placed
             ? {
                 team: player.place[0],

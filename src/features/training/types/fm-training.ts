@@ -83,6 +83,8 @@ export type FmTrainingPlayer = {
   playerUid: number;
   name: string;
   age: number | null;
+  /** The positions he is fully familiar with, such as "DC", in name order. */
+  positions: string[];
   slot: FmTrainingSlot | null;
   target: FmTrainingTarget | null;
   /** The position his in-possession role is trained at, such as "DC". */

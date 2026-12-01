@@ -98,6 +98,7 @@ const keeper: FmTrainingPlayer = {
   learning: null,
   development: null,
   focus: null,
+  positions: ["GK"],
 };
 
 /** A winger whose potential stands out up front. He plays the right wing. */
@@ -145,6 +146,8 @@ const winger: FmTrainingPlayer = {
     ],
   },
   focus: "Ball Control",
+  // As the plan sends them, in no order of the pitch.
+  positions: ["ST", "AMR"],
 };
 
 const stopper: FmTrainingPlayer = {
@@ -189,6 +192,7 @@ const stopper: FmTrainingPlayer = {
     ],
   },
   focus: "Tackling",
+  positions: [],
 };
 
 const unplaced: FmTrainingPlayer = {
@@ -208,6 +212,7 @@ const unplaced: FmTrainingPlayer = {
     options: [{ ...wing, currentScore: 58, potentialScore: 78 }],
   },
   focus: "Quickness",
+  positions: ["AMR"],
 };
 
 /** Training by Planner slot, as a save starts. */
@@ -329,13 +334,21 @@ describe("Training workspace", () => {
   it("lists each player's training under his squad and string", async () => {
     renderTraining(plan);
 
+    // The slot he plays, then the positions he is fully familiar with.
     expect(await row("Veteran Keeper")).toHaveTextContent(
-      "Veteran Keeper · 31GKOver 23Goalkeeper GKLine-Holding KeeperCleared",
+      "Veteran Keeper · 31GKGKOver 23Goalkeeper GKLine-Holding KeeperCleared",
+    );
+    // They read in the pitch's order, whatever order the plan sends.
+    expect(await row("Slot Winger")).toHaveTextContent(
+      "Slot Winger · 21AMR/MRAMR, ST",
+    );
+    expect(await row("Youth Stopper")).toHaveTextContent(
+      "Youth Stopper · 17DCR—",
     );
     const prospect = await row("Unplaced Prospect");
     // His development slot is named by its position and the tactic's role.
     expect(prospect).toHaveTextContent(
-      "Unplaced Prospect · 19No slotAMR/MR · Inside Forward58",
+      "Unplaced Prospect · 19No slotAMRAMR/MR · Inside Forward58",
     );
     // A slot that is not trained keeps its scores muted.
     expect(within(prospect).getByText("58").className).not.toMatch(
