@@ -1398,13 +1398,14 @@ describe("staff route", () => {
       () => ({ ...snapshot, contextToken: "snapshot-token-replacement" }),
     );
 
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    // The route reloads for the new snapshot, and React hides a suspended
+    // route's dialog before the dialog closes, so the focus coming back is
+    // what says it has closed.
     const configureClubStaff = await screen.findByRole("button", {
       name: "Configure staffing needs",
     });
-    expect(configureClubStaff).toHaveFocus();
+    await waitFor(() => expect(configureClubStaff).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(configureClubStaff);
     expect(
       screen.getByRole("spinbutton", { name: "Senior Assistant Manager" }),
