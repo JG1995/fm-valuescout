@@ -277,9 +277,7 @@ describe("Dashboard", () => {
     await waitFor(() =>
       expect(signingNames()).toEqual(["Better Left Back", "Better Keeper"]),
     );
-    expect(
-      screen.getByText(/^2 realistic signings would improve your XI/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^2 would improve your XI/)).toBeInTheDocument();
     const [best] = signingCards();
     expect(best).toHaveTextContent("Other FC · 24 years");
     expect(best).toHaveTextContent("€12.5M");
@@ -421,9 +419,7 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: /Home Keeper/ }));
 
     await waitFor(() => expect(signingCards()).toHaveLength(1));
-    expect(
-      screen.getByText(/^1 realistic signing would improve GK/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^1 would improve GK/)).toBeInTheDocument();
     expect(getDashboardSigningsIpcRequests().at(-1)).toEqual({
       mode: "general",
       shortlistId: null,
@@ -445,7 +441,7 @@ describe("Dashboard", () => {
       seasonStats: true,
     });
     expect(
-      screen.getByText(/^1 of 6 shortlisted players would improve your XI/),
+      screen.getByText(/^1 of 6 would improve your XI/),
     ).toBeInTheDocument();
   });
 
@@ -551,7 +547,7 @@ describe("Dashboard", () => {
 
     expect(
       screen.getByText(
-        /^Recruitment filters on 2 slots · 1 realistic signing filtered out ·/,
+        /^2 would improve your XI · Filters on 2 slots · 1 filtered out/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
@@ -567,7 +563,7 @@ describe("Dashboard", () => {
     await waitFor(() => expect(signingCards()).toHaveLength(1));
     expect(
       screen.getByText(
-        /^Filters: Height ≥ 190 · 3 realistic signings filtered out ·/,
+        /^1 would improve GK · Filters: Height ≥ 190 · 3 filtered out/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
@@ -613,7 +609,7 @@ describe("Dashboard", () => {
     );
     expect(
       screen.getByText(
-        "3 realistic signings filtered out, 2 of them under 450 minutes",
+        "1 would improve your XI · 3 filtered out, 2 under 450 minutes",
       ),
     ).toBeInTheDocument();
 

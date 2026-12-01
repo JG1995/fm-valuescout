@@ -1,4 +1,5 @@
 import { ScoreBadge } from "@/components/ui/score-badge/score-badge";
+import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import { formatCount, formatMoney, formatShortDate } from "@/utils/format";
 import type {
   DashboardGraphics,
@@ -79,7 +80,11 @@ export function SigningCard({
             <span className="flex size-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
               {graphics.crest(recommendation.clubUid)}
             </span>
-            <span className="truncate">{signingClubLine(recommendation)}</span>
+            {/* A long club name gives way; the age stays whole. */}
+            <span className="truncate">{recommendation.club ?? "No club"}</span>
+            {recommendation.age === null ? null : (
+              <span className="shrink-0"> · {recommendation.age} years</span>
+            )}
           </p>
           <p className={cardDetailClass}>
             <span className="truncate">
@@ -93,12 +98,15 @@ export function SigningCard({
         <>
           <Gain points={recommendation.improvement} size="lg" />
           {recommendation.agePenalty > 0 ? (
-            <span
-              className="truncate text-[11px] leading-4 text-on-surface-variant"
-              title="Scores lose points for each year over 28, so an older player must improve the slot by more."
+            <Tooltip
+              content="Scores lose points for each year over 28, so an older player must improve the slot by more."
+              focusable
             >
-              Age −{recommendation.agePenalty}
-            </span>
+              {/* Above the panel's expand hit area, so the pointer reaches it. */}
+              <span className="relative z-10 truncate text-[11px] leading-4 text-on-surface-variant">
+                Age −{recommendation.agePenalty}
+              </span>
+            </Tooltip>
           ) : null}
         </>
       }

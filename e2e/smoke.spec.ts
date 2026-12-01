@@ -247,14 +247,10 @@ test.describe("application smoke", () => {
 
     // A slot of the XI narrows the cards to the players who would improve it.
     await lineup.getByRole("button", { name: /Alejandro Balde/ }).click();
-    await expect(
-      main.getByText(/^3 realistic signings would improve DL/),
-    ).toBeVisible();
+    await expect(main.getByText(/^3 would improve DL/)).toBeVisible();
     await expect(signings.first()).toContainText("Alejandro Grimaldo García");
     await main.getByRole("button", { name: "Show all slots" }).click();
-    await expect(
-      main.getByText(/^10 realistic signings would improve your XI/),
-    ).toBeVisible();
+    await expect(main.getByText(/^10 would improve your XI/)).toBeVisible();
 
     await expect(
       main
@@ -3037,14 +3033,14 @@ test.describe("application smoke", () => {
     await expect(
       // The stub's snapshot has no season stats, so the stat filters are off.
       main.getByText(
-        /^Recruitment filters on 1 slot · season-stat filters off · 3 realistic signings/,
+        /Filters on 1 slot · season-stat filters off · 3 filtered out/,
       ),
     ).toBeVisible();
     await main
       .getByRole("button", { name: /^DCR has recruitment filters/ })
       .click();
     await expect(
-      main.getByText(/^Filters: Preferred foot: Right · Height ≥ 183 ·/),
+      main.getByText(/Filters: Preferred foot: Right · Height ≥ 183 ·/),
     ).toBeVisible();
     await main.getByRole("link", { name: "Edit filters" }).click();
 

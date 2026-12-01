@@ -7,6 +7,7 @@ import {
   Target,
   UserRoundCheck,
   UserRoundSearch,
+  X,
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button/button";
@@ -64,64 +65,22 @@ function plural(count: number, noun: string) {
   return `${formatCount(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** How many compared players would improve the XI or the selected slot. */
-function SigningsSummary({
-  signings,
-  candidateNoun,
-  selectedSlot,
-  refreshing,
-  onClearSlot,
-}: {
-  signings: DashboardSignings;
-  candidateNoun: string;
-  selectedSlot: string | null;
-  refreshing: boolean;
-  onClearSlot: () => void;
-}) {
-  const total = signings.totalRecommendations;
-  return (
-    <>
-      {selectedSlot !== null
-        ? `${plural(total, candidateNoun)} would improve ${selectedSlot}`
-        : signings.candidates === null
-          ? `${plural(total, candidateNoun)} would improve your XI`
-          : `${formatCount(total)} of ${plural(signings.candidates, candidateNoun)} would improve your XI`}
-      {selectedSlot === null ? null : (
-        <>
-          {" · "}
-          <button
-            type="button"
-            className={cn(
-              aboveExpandClass,
-              "cursor-pointer text-on-surface underline underline-offset-2",
-            )}
-            onClick={onClearSlot}
-          >
-            Show all slots
-          </button>
-        </>
-      )}
-      {refreshing ? " · Updating…" : null}
-    </>
-  );
-}
-
 const textLinkClass = "text-on-surface underline underline-offset-2";
 
 /** How many candidates were held back, and how many of them for too few minutes. */
-function heldBackPhrase(signings: DashboardSignings, candidateNoun: string) {
+function heldBackPhrase(signings: DashboardSignings) {
   const { filteredOut, underMinimumMinutes, minimumMinutes } = signings;
   if (filteredOut === 0) {
     return "Nobody filtered out";
   }
-  const heldBack = `${plural(filteredOut, candidateNoun)} filtered out`;
+  const heldBack = `${formatCount(filteredOut)} filtered out`;
   const minutes = `under ${formatCount(minimumMinutes)} minutes`;
   if (underMinimumMinutes === 0) {
     return heldBack;
   }
   return underMinimumMinutes === filteredOut
     ? `${heldBack}, all ${minutes}`
-    : `${heldBack}, ${formatCount(underMinimumMinutes)} of them ${minutes}`;
+    : `${heldBack}, ${formatCount(underMinimumMinutes)} ${minutes}`;
 }
 
 /** Why the held-back candidates are not recommended. */
@@ -139,70 +98,114 @@ function isSeasonStatFilter(filter: DashboardRecruitmentFilter) {
   return filter.field.startsWith("moneyball.");
 }
 
-/** Opens the Tactic editor on the slot's recruitment filters, or on the tactic. */
-function EditFiltersLink({ laneId }: { laneId: string | null }) {
-  return (
-    <Link
-      to="/my-club"
-      search={
-        laneId === null ? { view: "tactic" } : { view: "tactic", slot: laneId }
-      }
-      className={cn(aboveExpandClass, textLinkClass)}
-    >
-      Edit filters
-    </Link>
-  );
-}
-
 /**
  * What the slots' recruitment filters and the season-stats minimum hold back:
- * the selected slot's filters, or how many slots have filters, with how many
+ * the selected slot's filters, or how many slots have filters, then how many
  * candidates were filtered out and how many of them for too few minutes.
+ * Nothing when no slot considered has a filter and nobody was held back.
  */
-function RecruitmentFilterNote({
-  signings,
-  selectedSlot,
-  candidateNoun,
-  describeFilter,
-}: {
-  signings: DashboardSignings;
-  selectedSlot: DashboardLineupSlot | undefined;
-  candidateNoun: string;
-  describeFilter: (filter: DashboardRecruitmentFilter) => string;
-}) {
-  const filters = selectedSlot
-    ? selectedSlot.recruitmentFilters
-    : signings.slots.flatMap((slot) => slot.recruitmentFilters);
+function heldBackParts(
+  signings: DashboardSignings,
+  filters: readonly DashboardRecruitmentFilter[],
+  selectedSlot: DashboardLineupSlot | undefined,
+  describeFilter: (filter: DashboardRecruitmentFilter) => string,
+) {
+  if (filters.length === 0 && signings.filteredOut === 0) {
+    return [];
+  }
   const filteredSlots = signings.slots.filter(
     (slot) => slot.recruitmentFilters.length > 0,
   );
-  if (filters.length === 0 && signings.filteredOut === 0) {
-    return null;
-  }
-  const lead =
+  return [
     filters.length === 0
       ? null
       : selectedSlot
         ? `Filters: ${filters.map(describeFilter).join(" · ")}`
-        : `Recruitment filters on ${plural(filteredSlots.length, "slot")}`;
-  const statFiltersOff =
-    !signings.seasonStatsApplied && filters.some(isSeasonStatFilter);
+        : `Filters on ${plural(filteredSlots.length, "slot")}`,
+    !signings.seasonStatsApplied && filters.some(isSeasonStatFilter)
+      ? "season-stat filters off"
+      : null,
+    heldBackPhrase(signings),
+  ].filter((part) => part !== null);
+}
+
+/**
+ * The line over the cards: how many compared players would improve the XI or
+ * the selected slot, what was held back, and a link to the filters that did it.
+ * The Candidates select beside it names who is compared.
+ */
+function SigningsStatus({
+  signings,
+  selectedSlot,
+  refreshing,
+  describeFilter,
+}: {
+  signings: DashboardSignings;
+  selectedSlot: DashboardLineupSlot | undefined;
+  refreshing: boolean;
+  describeFilter: (filter: DashboardRecruitmentFilter) => string;
+}) {
+  const total = formatCount(signings.totalRecommendations);
+  const filters = selectedSlot
+    ? selectedSlot.recruitmentFilters
+    : signings.slots.flatMap((slot) => slot.recruitmentFilters);
   return (
-    <p className="-mt-1 shrink-0 truncate px-4 pb-2 text-body-sm text-on-surface-variant">
+    <p className={cardPanelSummaryClass} role="status">
       {[
-        lead,
-        statFiltersOff ? "season-stat filters off" : null,
-        heldBackPhrase(signings, candidateNoun),
-      ]
-        .filter((part) => part !== null)
-        .join(" · ")}
+        selectedSlot
+          ? `${total} would improve ${slotLabel(selectedSlot).compact}`
+          : signings.candidates === null
+            ? `${total} would improve your XI`
+            : `${total} of ${formatCount(signings.candidates)} would improve your XI`,
+        ...heldBackParts(signings, filters, selectedSlot, describeFilter),
+      ].join(" · ")}
       {filters.length > 0 ? (
         <>
-          {" · "}
-          <EditFiltersLink laneId={selectedSlot?.laneId ?? null} />
+          {" "}
+          {/* The link and its separator wrap together, never apart. */}
+          <span className="whitespace-nowrap">
+            {"· "}
+            <Link
+              to="/my-club"
+              search={
+                selectedSlot
+                  ? { view: "tactic", slot: selectedSlot.laneId }
+                  : { view: "tactic" }
+              }
+              className={cn(aboveExpandClass, textLinkClass)}
+            >
+              Edit filters
+            </Link>
+          </span>
         </>
       ) : null}
+      {refreshing ? " · Updating…" : null}
     </p>
+  );
+}
+
+/**
+ * The slot the signings are narrowed to, beside the panel's title. Its button
+ * shows every slot again.
+ */
+function SlotChip({ name, onClear }: { name: string; onClear: () => void }) {
+  return (
+    <span
+      className={cn(
+        aboveExpandClass,
+        "inline-flex h-7 shrink-0 items-center rounded-full border border-outline-variant bg-surface-container-high pl-3 text-label-md text-on-surface",
+      )}
+    >
+      {name}
+      <button
+        type="button"
+        aria-label="Show all slots"
+        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface"
+        onClick={onClear}
+      >
+        <X aria-hidden="true" size={14} strokeWidth={2} />
+      </button>
+    </span>
   );
 }
 
@@ -469,33 +472,38 @@ export function SigningsWorkspace({
   const expandable =
     signings?.slots.some((slot) => slot.bestSigning !== null) ?? false;
 
-  const controls = (
-    <>
+  // What the ranking is made from: who is compared, and how they are scored.
+  const inputs = (
+    // What follows pulls itself 12px up to sit close under a panel title, so
+    // the padding leaves it 8px below these controls.
+    <div className="-mt-1 shrink-0 px-4 pb-5">
       <div
-        className={cn(aboveExpandClass, "flex flex-wrap items-center gap-2")}
+        className={cn(
+          aboveExpandClass,
+          "flex w-fit max-w-full flex-wrap items-center gap-2",
+        )}
       >
         {shortlists.length > 0 ? (
-          <label className="flex items-center gap-2 text-body-md text-on-surface">
-            Candidates
-            <select
-              className={cn(selectClasses, "max-w-56")}
-              value={shortlistId ?? ""}
-              onChange={(event) =>
-                setChosenShortlistId(
-                  event.target.value === "" ? null : Number(event.target.value),
-                )
-              }
-            >
-              <option value="">{REALISTIC_POOL_LABEL}</option>
-              <optgroup label="Shortlists">
-                {shortlists.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
+          <select
+            aria-label="Candidates"
+            // A fixed width, so a longer shortlist name moves nothing beside it.
+            className={cn(selectClasses, "w-44")}
+            value={shortlistId ?? ""}
+            onChange={(event) =>
+              setChosenShortlistId(
+                event.target.value === "" ? null : Number(event.target.value),
+              )
+            }
+          >
+            <option value="">{REALISTIC_POOL_LABEL}</option>
+            <optgroup label="Shortlists">
+              {shortlists.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
         ) : null}
         <ScoreModeToggle mode={mode} onChange={onModeChange} />
         <SeasonStatsToggle
@@ -505,6 +513,14 @@ export function SigningsWorkspace({
           minimumMinutes={signings?.minimumMinutes}
           onChange={onSeasonStatsChange}
         />
+      </div>
+    </div>
+  );
+
+  // What to do with the ranking, where every dashboard panel has its buttons.
+  const actions = (
+    <>
+      <div className={aboveExpandClass}>
         <Button
           variant="secondary"
           size="icon"
@@ -525,7 +541,7 @@ export function SigningsWorkspace({
           Best per slot
         </PanelExpandButton>
       ) : query.isPending ? (
-        // Holds the button's width so the controls beside it stay put when
+        // Holds the button's width so the control beside it stays put when
         // the first read arrives.
         <Button
           variant="secondary"
@@ -544,9 +560,21 @@ export function SigningsWorkspace({
   return (
     <>
       <Panel
-        title="Recommended signings"
+        title={
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="text-headline-sm text-on-surface">
+              Recommended signings
+            </h2>
+            {selectedSlotName === null ? null : (
+              <SlotChip
+                name={selectedSlotName}
+                onClear={() => setLaneId(null)}
+              />
+            )}
+          </div>
+        }
         flush
-        actions={controls}
+        actions={actions}
         className={cn(
           dashboardArea.signings,
           dashboardPanelClass,
@@ -554,6 +582,7 @@ export function SigningsWorkspace({
         )}
         contentClassName={dashboardPanelContentClass}
       >
+        {inputs}
         {query.isError ? (
           <EmptyState
             icon={CircleAlert}
@@ -597,19 +626,10 @@ export function SigningsWorkspace({
           </div>
         ) : (
           <>
-            <p className={cardPanelSummaryClass} role="status">
-              <SigningsSummary
-                signings={signings}
-                candidateNoun={candidateNoun}
-                selectedSlot={selectedSlotName}
-                refreshing={query.isPlaceholderData}
-                onClearSlot={() => setLaneId(null)}
-              />
-            </p>
-            <RecruitmentFilterNote
+            <SigningsStatus
               signings={signings}
               selectedSlot={selectedSlot}
-              candidateNoun={candidateNoun}
+              refreshing={query.isPlaceholderData}
               describeFilter={describeRecruitmentFilter}
             />
             {sendShown ? (
