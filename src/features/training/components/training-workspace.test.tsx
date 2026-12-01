@@ -98,6 +98,7 @@ const keeper: FmTrainingPlayer = {
   learning: null,
   development: null,
   focus: null,
+  positions: ["GK"],
 };
 
 /** A winger whose potential stands out up front. He plays the right wing. */
@@ -140,11 +141,13 @@ const winger: FmTrainingPlayer = {
         currentScore: 40,
         potentialScore: 55,
         playable: false,
-        potentialTopPercent: null,
+        potentialTopPercent: 60,
       },
     ],
   },
   focus: "Ball Control",
+  // As the plan sends them, in no order of the pitch.
+  positions: ["ST", "AMR"],
 };
 
 const stopper: FmTrainingPlayer = {
@@ -189,6 +192,7 @@ const stopper: FmTrainingPlayer = {
     ],
   },
   focus: "Tackling",
+  positions: [],
 };
 
 const unplaced: FmTrainingPlayer = {
@@ -208,6 +212,7 @@ const unplaced: FmTrainingPlayer = {
     options: [{ ...wing, currentScore: 58, potentialScore: 78 }],
   },
   focus: "Quickness",
+  positions: ["AMR"],
 };
 
 /** Training by Planner slot, as a save starts. */
@@ -329,13 +334,25 @@ describe("Training workspace", () => {
   it("lists each player's training under his squad and string", async () => {
     renderTraining(plan);
 
+    // The slot he plays, then the positions he is fully familiar with.
     expect(await row("Veteran Keeper")).toHaveTextContent(
-      "Veteran Keeper · 31GKOver 23Goalkeeper GKLine-Holding KeeperCleared",
+      "Veteran Keeper · 31GKGKOver 23Goalkeeper GKLine-Holding KeeperCleared",
+    );
+    // They read in the pitch's order, whatever order the plan sends.
+    expect(await row("Slot Winger")).toHaveTextContent(
+      "Slot Winger · 21AMR/MRAMR, ST",
+    );
+    expect(await row("Youth Stopper")).toHaveTextContent(
+      "Youth Stopper · 17DCR—",
     );
     const prospect = await row("Unplaced Prospect");
     // His development slot is named by its position and the tactic's role.
     expect(prospect).toHaveTextContent(
-      "Unplaced Prospect · 19No slotAMR/MR · Inside Forward58",
+      "Unplaced Prospect · 19No slotAMRAMR/MR · Inside Forward58",
+    );
+    // A slot that is not trained keeps its scores muted.
+    expect(within(prospect).getByText("58").className).not.toMatch(
+      /text-score-/,
     );
     // By Planner slot, his development slot is shown but not trained.
     expect(prospect).toHaveTextContent(
@@ -500,11 +517,22 @@ describe("Training workspace", () => {
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual([
-      "STC · Centre Forward · suggested",
-      "AMR/MR · Inside Forward",
-      "DCL · Centre-Back",
+      "STC · Centre Forward · suggested, 85 at potential, Top 3%",
+      "AMR/MR · Inside Forward, 75 at potential, Top 40%",
+      "DCL · Centre-Back, 55 at potential, Top 60%",
     ]);
-    expect(wingerRow).toHaveTextContent("Top 3% at potential");
+    expect(wingerRow).toHaveTextContent("60→ now, 85 at potential, Top 3%");
+    // Scores take their tier's colour, in the list and beside the slot.
+    const [strikerOption, wingOption, centreBackOption] =
+      within(wingerRow).getAllByRole("option");
+    expect(within(strikerOption).getByText("85")).toHaveClass("text-score-4");
+    expect(within(wingOption).getByText("75")).toHaveClass("text-score-3");
+    expect(within(centreBackOption).getByText("55")).toHaveClass(
+      "text-score-2",
+    );
+    const chosenScores = within(wingerRow).getByTitle(/His score in the slot/);
+    expect(within(chosenScores).getByText("60")).toHaveClass("text-score-2");
+    expect(within(chosenScores).getByText("85")).toHaveClass("text-score-4");
     // A player in no squad trains his development slot too, and is not away
     // from any slot.
     const prospect = await row("Unplaced Prospect");
@@ -513,7 +541,7 @@ describe("Training workspace", () => {
     );
     expect(prospect).not.toHaveTextContent("Away from slot");
     expect(await row("Youth Stopper")).toHaveTextContent(
-      "Top 10% at potential · same as his slot",
+      "55→ now, 80 at potential, Top 10%Same as his slot",
     );
     expect(await row("Veteran Keeper")).toHaveTextContent(
       "Over 23Goalkeeper GK",
@@ -629,7 +657,7 @@ describe("Training workspace", () => {
     ]);
     const stopperRow = await row("Youth Stopper");
     expect(stopperRow).toHaveTextContent(
-      "Top 2% at potential · a position to learn",
+      "60→ now, 85 at potential, Top 2%A position to learn",
     );
     // He is ranked there, yet it stays listed as a position to learn.
     expect(
@@ -665,6 +693,8 @@ describe("Training workspace", () => {
 
     const wingerRow = await row("Slot Winger");
     expect(await within(wingerRow).findByText("Your choice")).toBeVisible();
+    // His standing in the slot he chose shows as it does for a suggested one.
+    expect(wingerRow).toHaveTextContent("70→ now, 75 at potential, Top 40%");
     await user.click(
       within(wingerRow).getByRole("button", { name: "Use suggested STC" }),
     );

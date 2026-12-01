@@ -5006,10 +5006,12 @@ test.describe("application smoke", () => {
       name: "Development slot for Converted Winger",
     });
     await expect(slot.locator("option:checked")).toHaveText(
-      "STC · Channel Forward · suggested",
+      "STC · Channel Forward · suggested, 84 at potential, Top 4%",
     );
     await slot.selectOption("right_winger");
     await expect(winger).toContainText("Your choice");
+    // His standing in the slot he chose stays beside its scores.
+    await expect(winger).toContainText("72→ now, 77 at potential, Top 35%");
     await expect(winger).not.toContainText("Away from slot");
     await expect(winger).toContainText("Inside Winger MR");
   });

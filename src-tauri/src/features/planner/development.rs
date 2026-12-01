@@ -239,9 +239,10 @@ pub(super) struct DevelopmentOption {
     pub(super) potential: u8,
     /// Whether he can play the slot's positions today.
     pub(super) playable: bool,
-    /// The share of the slot's players in the save whom his potential outranks; `None` for a
-    /// slot the save's position rule does not rank him in.
-    pub(super) potential_rank: Option<f64>,
+    /// The share of the slot's players in the save whom his potential outranks. In a slot the
+    /// save's position rule does not rank him in, it is where `potential` would stand among
+    /// them.
+    pub(super) potential_rank: f64,
 }
 
 /// Where a player aged up to the save's limit is growing.
@@ -414,7 +415,7 @@ pub(super) fn load_development_slots(
         };
 
         let mut options = Vec::<DevelopmentOption>::new();
-        for (scores, ranked) in [(ranked_scores, true), (&learner.lane_scores, false)] {
+        for scores in [ranked_scores, &learner.lane_scores] {
             for lane_index in 0..tactic.lanes.len() {
                 if scores[lane_index].is_none() {
                     continue;
@@ -434,21 +435,21 @@ pub(super) fn load_development_slots(
                     playable: (0..tactic.lanes.len()).any(|other| {
                         player.lane_scores[other].is_some() && trains_as(other, lane_index)
                     }),
-                    potential_rank: ranked
-                        .then(|| rankings.lane(lane_index).potential.rank(potential)),
+                    potential_rank: rankings.lane(lane_index).potential.rank(potential),
                 });
             }
         }
-        // The lanes he is ranked in come first, best potential rank first; the sort is stable,
-        // so the others keep the tactic's order.
-        options.sort_by(
-            |left, right| match (left.potential_rank, right.potential_rank) {
-                (Some(left_rank), Some(right_rank)) => right_rank
-                    .total_cmp(&left_rank)
-                    .then(right.potential.cmp(&left.potential)),
-                (left_rank, right_rank) => right_rank.is_some().cmp(&left_rank.is_some()),
-            },
-        );
+        // The lanes the save's rule ranks him in come first, best potential rank first; the
+        // sort is stable, so the others keep the tactic's order. A lane offered only to learn
+        // has no score under the rule, and neither has a lane that trains the same.
+        let ranked = |option: &DevelopmentOption| ranked_scores[option.lane_index].is_some();
+        options.sort_by(|left, right| match (ranked(left), ranked(right)) {
+            (true, true) => right
+                .potential_rank
+                .total_cmp(&left.potential_rank)
+                .then(right.potential.cmp(&left.potential)),
+            (left_ranked, right_ranked) => right_ranked.cmp(&left_ranked),
+        });
 
         let option_for = |lane_index: usize| {
             options

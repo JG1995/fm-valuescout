@@ -378,6 +378,31 @@ fn a_player_trains_the_slot_position_he_is_not_fully_familiar_with() {
 }
 
 #[test]
+fn the_plan_lists_the_positions_each_player_is_fully_familiar_with() {
+    let (_temp_dir, conn, save_id) = squad();
+    set_player_positions(
+        &conn,
+        save_id,
+        77,
+        r#"{"AMR": 20, "MR": 15, "ST": 14, "DL": null}"#,
+    );
+
+    let plan = plan_fm_training(&conn, save_id).expect("plan training");
+    let positions = |player_uid: i64| {
+        plan.changes
+            .iter()
+            .find(|planned| planned.player_uid == player_uid)
+            .map(|planned| planned.positions.clone())
+            .expect("the player is planned")
+    };
+
+    // Familiarity counts from 15: he cannot yet play up front.
+    assert_eq!(positions(77), ["AMR", "MR"]);
+    // A player who trains no slot has his positions too.
+    assert_eq!(positions(79), ["AMR", "MR"]);
+}
+
+#[test]
 fn a_role_the_position_does_not_have_gives_way_to_the_closest_one_there() {
     let (_temp_dir, conn, save_id) = squad();
     // Inside Forward plays only at AML and AMR.

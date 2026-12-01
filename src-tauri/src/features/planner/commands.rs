@@ -1270,8 +1270,8 @@ pub struct SquadFmTrainingDevelopmentOptionDto {
     /// Whether he can play the slot's positions today.
     pub playable: bool,
     /// Where his potential stands among the slot's players in the save, as a top percentage
-    /// from 1 to 100; absent for a slot the save's position rule does not rank him in.
-    pub potential_top_percent: Option<u8>,
+    /// from 1 to 100.
+    pub potential_top_percent: u8,
 }
 
 /// Where a player young enough to develop is growing.
@@ -1303,9 +1303,9 @@ impl From<FmTrainingDevelopment> for SquadFmTrainingDevelopmentDto {
                     current_score: option.current_score,
                     potential_score: option.potential_score,
                     playable: option.playable,
-                    potential_top_percent: option
-                        .potential_rank
-                        .map(|rank| ((1.0 - rank) * 100.0).ceil().clamp(1.0, 100.0) as u8),
+                    potential_top_percent: ((1.0 - option.potential_rank) * 100.0)
+                        .ceil()
+                        .clamp(1.0, 100.0) as u8,
                 })
                 .collect(),
         }
@@ -1318,6 +1318,8 @@ pub struct SquadFmTrainingPlayerDto {
     pub player_uid: i64,
     pub name: String,
     pub age: Option<i64>,
+    /// The positions he is fully familiar with, in name order.
+    pub positions: Vec<String>,
     /// His Planner slot; absent for a player in no slot.
     pub slot: Option<SquadFmTrainingSlotDto>,
     /// The slot whose roles he trains; absent for a player whose roles FM keeps.
@@ -1340,6 +1342,7 @@ impl From<FmTrainingChange> for SquadFmTrainingPlayerDto {
             player_uid: planned.player_uid,
             name: planned.name,
             age: planned.age,
+            positions: planned.positions,
             slot: planned.slot.map(|slot| SquadFmTrainingSlotDto {
                 team: slot.team.as_str(),
                 team_name: slot.team_name,

@@ -99,9 +99,8 @@ pub(super) struct FmTrainingDevelopmentOption {
     pub(super) potential_score: u8,
     /// Whether he can play the slot's positions today.
     pub(super) playable: bool,
-    /// The share of the slot's players in the save whom his potential outranks; `None` for a
-    /// slot the save's position rule does not rank him in.
-    pub(super) potential_rank: Option<f64>,
+    /// The share of the slot's players in the save whom his potential outranks.
+    pub(super) potential_rank: f64,
 }
 
 /// Where a player young enough to develop is growing, whatever the save trains by.
@@ -121,6 +120,8 @@ pub(super) struct FmTrainingChange {
     pub(super) player_uid: i64,
     pub(super) name: String,
     pub(super) age: Option<i64>,
+    /// The positions he is fully familiar with, in name order.
+    pub(super) positions: Vec<String>,
     /// His Planner slot; `None` for a player in no slot.
     pub(super) slot: Option<FmTrainingSlot>,
     /// The slot whose roles he trains; `None` for a player whose roles stay as they are.
@@ -566,12 +567,8 @@ pub(super) fn plan_fm_training(conn: &Connection, save_id: i64) -> Result<FmTrai
             None => planner_lane.map(|lane| (lane, false)),
         }
     };
-    let positioned_uids = players
-        .iter()
-        .map(|player| player.uid)
-        .filter(|uid| trained_lane(*uid).is_some())
-        .collect::<Vec<_>>();
-    let positions = load_positions(conn, save_id, &positioned_uids)?;
+    let player_uids = players.iter().map(|player| player.uid).collect::<Vec<_>>();
+    let positions = load_positions(conn, save_id, &player_uids)?;
     let no_positions = BTreeMap::new();
 
     let mut changes = players
@@ -618,6 +615,13 @@ pub(super) fn plan_fm_training(conn: &Connection, save_id: i64) -> Result<FmTrai
                     player_uid: player.uid,
                     name: player.name,
                     age: player.age,
+                    positions: positions
+                        .iter()
+                        .filter(|(_, familiarity)| {
+                            familiarity.is_some_and(|familiarity| familiarity >= FULL_FAMILIARITY)
+                        })
+                        .map(|(position, _)| position.clone())
+                        .collect(),
                     slot,
                     target,
                     development,
