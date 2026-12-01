@@ -452,7 +452,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
         centre_forward: ["STC", "STC", "ST", "Channel Forward", "Tracking Centre Forward", "centre_forward"],
       };
       // Each player: where the Planner has him and what he trains there, then the slots he
-      // could grow into as [slot, score now, score at potential, top percent or null for a
+      // could grow into as [slot, score now, score at potential, top percent, and true for a
       // position to learn], the suggested one first, and what he would be learning there.
       const trainingSquad = [
         {
@@ -474,7 +474,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             position: "MR", role: "Inside Winger", focus: "Chance Creation",
             learning: { position: "MR", familiarity: 9, outOfPossession: true },
           },
-          grows: [["centre_forward", 68, 84, 4], ["right_winger", 72, 77, 35], ["left_winger", 69, 75, null]],
+          grows: [["centre_forward", 68, 84, 4], ["right_winger", 72, 77, 35], ["left_winger", 69, 75, 48, true]],
           growing: { centre_forward: { learning: { position: "ST", familiarity: 13, outOfPossession: false }, focus: "Chance Conversion" } },
         },
         {
@@ -484,7 +484,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             focus: "Defensive Positioning",
             learning: { position: "DC", familiarity: 5, outOfPossession: false },
           },
-          grows: [["defensive_midfielder", 71, 78, 20], ["right_centre_back", 58, 64, null]],
+          grows: [["defensive_midfielder", 71, 78, 20], ["right_centre_back", 58, 64, 61, true]],
           growing: { defensive_midfielder: { focus: "Passing" } },
         },
         {
@@ -500,7 +500,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             focus: "Chance Conversion",
             learning: { position: "ST", familiarity: 0, outOfPossession: false },
           },
-          grows: [["right_winger", 58, 83, 5], ["centre_forward", 50, 80, null]],
+          grows: [["right_winger", 58, 83, 5], ["centre_forward", 50, 80, 22, true]],
           growing: { right_winger: { focus: "Quickness" } },
         },
         {
@@ -563,18 +563,18 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
                   laneId: developmentLane,
                   suggestedLaneId: player.grows[0][0],
                   locked: developmentChoices.has(player.playerUid),
-                  options: player.grows.map(([laneId, currentScore, potentialScore, top]) => ({
-                    laneId,
-                    ipPosition: trainingSlots[laneId][0],
-                    oopPosition: trainingSlots[laneId][1],
-                    inPossessionRole: trainingSlots[laneId][3],
-                    currentScore,
-                    potentialScore,
-                    playable: top !== null,
-                    // In any position, a position to learn is ranked too.
-                    potentialTopPercent:
-                      top ?? (developmentPositionFamiliarity ? null : 50),
-                  })),
+                  options: player.grows.map(
+                    ([laneId, currentScore, potentialScore, potentialTopPercent, toLearn]) => ({
+                      laneId,
+                      ipPosition: trainingSlots[laneId][0],
+                      oopPosition: trainingSlots[laneId][1],
+                      inPossessionRole: trainingSlots[laneId][3],
+                      currentScore,
+                      potentialScore,
+                      playable: !toLearn,
+                      potentialTopPercent,
+                    }),
+                  ),
                 },
           focus: growing.focus ?? null,
         };

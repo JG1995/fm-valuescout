@@ -84,7 +84,8 @@ fn a_player_is_suggested_the_slot_where_his_potential_stands_out() {
     let playable = development
         .options
         .iter()
-        .filter_map(|option| Some((option.lane_index, option.potential_rank?)))
+        .filter(|option| option.playable)
+        .map(|option| (option.lane_index, option.potential_rank))
         .collect::<Vec<_>>();
     assert_eq!(playable.len(), 2);
     assert_eq!(playable[0].0, striker);
@@ -93,15 +94,15 @@ fn a_player_is_suggested_the_slot_where_his_potential_stands_out() {
     assert!((playable[1].1 - 0.125).abs() < 1e-9);
 
     // A slot whose roles he has scores for is offered as a position to learn: the left wing
-    // asks for the winger's roles. Slots that train the same are offered once, and the
-    // goalkeeper's never.
+    // asks for the winger's roles. Nobody in the save plays it, so his potential there ranks
+    // in the middle. Slots that train the same are offered once, and the goalkeeper's never.
     let learnable = &development.options[2..];
     assert_eq!(
         learnable
             .iter()
-            .map(|option| (option.lane_index, option.potential_rank))
+            .map(|option| (option.lane_index, option.playable, option.potential_rank))
             .collect::<Vec<_>>(),
-        vec![(lane_index(&tactic, "left_winger"), None)]
+        vec![(lane_index(&tactic, "left_winger"), false, 0.5)]
     );
     assert!(development
         .options
@@ -134,14 +135,16 @@ fn without_position_familiarity_a_slot_is_suggested_in_any_position() {
             .expect("an option for the lane")
     };
 
-    // By position he develops on the wing, the only slot he can play, and the striker's slot
-    // is a position to learn.
+    // By position he develops on the wing, the only slot he can play. The striker's slot is a
+    // position to learn, listed after it although his potential there outranks both of the
+    // save's strikers.
     let by_position = slots(&conn, save_id, &tactic)
         .of(77)
         .cloned()
         .expect("development");
     assert_eq!(by_position.suggested, Some(winger));
-    assert_eq!(option(&by_position, striker), (false, None));
+    assert_eq!(by_position.options[0].lane_index, winger);
+    assert_eq!(option(&by_position, striker), (false, 1.0));
 
     set_position_familiarity(&conn, save_id, false).expect("stop holding positions against him");
     assert_eq!(
@@ -160,13 +163,8 @@ fn without_position_familiarity_a_slot_is_suggested_in_any_position() {
     assert_eq!(anywhere.suggested, Some(striker));
     assert_eq!(anywhere.chosen, Some(striker));
     assert_eq!(anywhere.options[0].lane_index, striker);
-    assert_eq!(option(&anywhere, striker), (false, Some(1.0)));
-    assert_eq!(option(&anywhere, winger), (true, Some(0.125)));
-    // Every slot his roles are scored for is ranked now, so none is left as only to learn.
-    assert!(anywhere
-        .options
-        .iter()
-        .all(|option| option.potential_rank.is_some()));
+    assert_eq!(option(&anywhere, striker), (false, 1.0));
+    assert_eq!(option(&anywhere, winger), (true, 0.125));
 }
 
 #[test]

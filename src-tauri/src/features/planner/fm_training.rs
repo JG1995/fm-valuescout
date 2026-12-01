@@ -99,9 +99,8 @@ pub(super) struct FmTrainingDevelopmentOption {
     pub(super) potential_score: u8,
     /// Whether he can play the slot's positions today.
     pub(super) playable: bool,
-    /// The share of the slot's players in the save whom his potential outranks; `None` for a
-    /// slot the save's position rule does not rank him in.
-    pub(super) potential_rank: Option<f64>,
+    /// The share of the slot's players in the save whom his potential outranks.
+    pub(super) potential_rank: f64,
 }
 
 /// Where a player young enough to develop is growing, whatever the save trains by.

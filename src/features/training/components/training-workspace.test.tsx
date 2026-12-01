@@ -140,7 +140,7 @@ const winger: FmTrainingPlayer = {
         currentScore: 40,
         potentialScore: 55,
         playable: false,
-        potentialTopPercent: null,
+        potentialTopPercent: 60,
       },
     ],
   },
@@ -500,11 +500,11 @@ describe("Training workspace", () => {
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual([
-      "STC · Centre Forward · suggested",
-      "AMR/MR · Inside Forward",
-      "DCL · Centre-Back",
+      "STC · Centre Forward · suggested, 85 at potential, Top 3%",
+      "AMR/MR · Inside Forward, 75 at potential, Top 40%",
+      "DCL · Centre-Back, 55 at potential, Top 60%",
     ]);
-    expect(wingerRow).toHaveTextContent("Top 3% at potential");
+    expect(wingerRow).toHaveTextContent("60→ now, 85 at potential, Top 3%");
     // A player in no squad trains his development slot too, and is not away
     // from any slot.
     const prospect = await row("Unplaced Prospect");
@@ -513,7 +513,7 @@ describe("Training workspace", () => {
     );
     expect(prospect).not.toHaveTextContent("Away from slot");
     expect(await row("Youth Stopper")).toHaveTextContent(
-      "Top 10% at potential · same as his slot",
+      "55→ now, 80 at potential, Top 10%Same as his slot",
     );
     expect(await row("Veteran Keeper")).toHaveTextContent(
       "Over 23Goalkeeper GK",
@@ -629,7 +629,7 @@ describe("Training workspace", () => {
     ]);
     const stopperRow = await row("Youth Stopper");
     expect(stopperRow).toHaveTextContent(
-      "Top 2% at potential · a position to learn",
+      "60→ now, 85 at potential, Top 2%A position to learn",
     );
     // He is ranked there, yet it stays listed as a position to learn.
     expect(
@@ -665,6 +665,8 @@ describe("Training workspace", () => {
 
     const wingerRow = await row("Slot Winger");
     expect(await within(wingerRow).findByText("Your choice")).toBeVisible();
+    // His standing in the slot he chose shows as it does for a suggested one.
+    expect(wingerRow).toHaveTextContent("70→ now, 75 at potential, Top 40%");
     await user.click(
       within(wingerRow).getByRole("button", { name: "Use suggested STC" }),
     );

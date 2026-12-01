@@ -59,10 +59,9 @@ export type FmTrainingDevelopmentOption = {
   playable: boolean;
   /**
    * Where his potential stands among the slot's players in the save, as a top
-   * percentage from 1 to 100; null for a slot the save's position rule does
-   * not rank him in.
+   * percentage from 1 to 100.
    */
-  potentialTopPercent: number | null;
+  potentialTopPercent: number;
 };
 
 /** Where a player young enough to develop is growing. */

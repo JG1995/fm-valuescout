@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch/switch";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import { cn } from "@/utils/cn";
 import type {
+  FmTrainingDevelopmentOption,
   FmTrainingLane,
   FmTrainingPlayer,
   TrainingBasis,
@@ -229,17 +230,27 @@ export function DevelopmentPipeline({
   );
 }
 
+/**
+ * A player's score in a slot now and at his potential and, where the slot is a
+ * choice, his potential's standing among the slot's players in the save.
+ */
 function Scores({
   current,
   potential,
+  topPercent,
 }: {
   current: number;
   potential: number;
+  topPercent?: number;
 }) {
   return (
     <span
       className="font-mono text-mono-sm whitespace-nowrap tabular-nums"
-      title="His score in the slot now, and at his potential"
+      title={
+        topPercent === undefined
+          ? "His score in the slot now, and at his potential"
+          : "His score in the slot now and at his potential, and where his potential stands among the slot's players in the save"
+      }
     >
       {current}
       <span aria-hidden="true" className="px-1 text-on-surface-variant">
@@ -248,7 +259,46 @@ function Scores({
       <span className="sr-only"> now, </span>
       {potential}
       <span className="sr-only"> at potential</span>
+      {topPercent === undefined ? null : (
+        <span className="pl-2 text-on-surface-variant">
+          <span className="sr-only">, </span>
+          Top {topPercent}%
+        </span>
+      )}
     </span>
+  );
+}
+
+/**
+ * A slot in the Develops as list: its name, then the player's potential score
+ * there and its standing in the save, each in a column of its own. The hidden
+ * words keep the option one sentence where the list is read out or drawn as
+ * plain text.
+ */
+function SlotOption({
+  option,
+  suggested,
+}: {
+  option: FmTrainingDevelopmentOption;
+  suggested: boolean;
+}) {
+  return (
+    <option value={option.laneId}>
+      <span className="flex-1 whitespace-nowrap">
+        {slotName(option)}
+        {suggested ? (
+          <span className="text-on-surface-variant"> · suggested</span>
+        ) : null}
+      </span>
+      <span className="sr-only">, </span>
+      <span className="w-6 text-right font-mono text-mono-sm tabular-nums">
+        {option.potentialScore}
+      </span>
+      <span className="sr-only"> at potential, </span>
+      <span className="w-16 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+        Top {option.potentialTopPercent}%
+      </span>
+    </option>
   );
 }
 
@@ -315,18 +365,27 @@ export function DevelopsAsCell({
 
   const playable = development.options.filter((option) => option.playable);
   const learnable = development.options.filter((option) => !option.playable);
-  const optionLabel = (option: (typeof development.options)[number]) =>
-    option.laneId === development.suggestedLaneId
-      ? `${slotName(option)} · suggested`
-      : slotName(option);
+  const slotOption = (option: FmTrainingDevelopmentOption) => (
+    <SlotOption
+      key={option.laneId}
+      option={option}
+      suggested={option.laneId === development.suggestedLaneId}
+    />
+  );
+  // What the line under the slot says of a suggested one.
+  const notes = [
+    chosen && !chosen.playable ? "a position to learn" : null,
+    sameAsSlot ? "same as his slot" : null,
+  ]
+    .filter((note) => note !== null)
+    .join(" · ");
   return (
     <>
       <span className="flex items-center gap-2">
         <select
           aria-label={`Development slot for ${player.name}`}
-          // The list shows each name in full; the closed box may cut the
-          // suggested mark off a long one, which the line below still says.
-          className={cn(compactSelectClasses, "max-w-56")}
+          // One width for every row, so the scores beside it line up.
+          className={cn(compactSelectClasses, "w-56")}
           value={development.laneId ?? ""}
           disabled={disabled}
           onChange={(event) =>
@@ -337,39 +396,30 @@ export function DevelopsAsCell({
             )
           }
         >
+          {/* The closed box names the slot alone; the list adds the rest. */}
+          <button type="button">{chosen ? slotName(chosen) : "No slot"}</button>
           {chosen ? null : (
             <option value="" disabled>
               No slot
             </option>
           )}
           {playable.length > 0 ? (
-            <optgroup label="Can play">
-              {playable.map((option) => (
-                <option key={option.laneId} value={option.laneId}>
-                  {optionLabel(option)}
-                </option>
-              ))}
-            </optgroup>
+            <optgroup label="Can play">{playable.map(slotOption)}</optgroup>
           ) : null}
           {learnable.length > 0 ? (
-            <optgroup label="To learn">
-              {learnable.map((option) => (
-                <option key={option.laneId} value={option.laneId}>
-                  {optionLabel(option)}
-                </option>
-              ))}
-            </optgroup>
+            <optgroup label="To learn">{learnable.map(slotOption)}</optgroup>
           ) : null}
         </select>
         {chosen ? (
           <Scores
             current={chosen.currentScore}
             potential={chosen.potentialScore}
+            topPercent={chosen.potentialTopPercent}
           />
         ) : null}
       </span>
-      <Detail>
-        {development.locked ? (
+      {development.locked ? (
+        <Detail>
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <span className="inline-flex items-center gap-1 text-on-surface">
               <Lock aria-hidden="true" className="size-3" />
@@ -386,21 +436,14 @@ export function DevelopsAsCell({
                 : "Clear the choice"}
             </button>
           </span>
-        ) : chosen ? (
-          [
-            chosen.potentialTopPercent === null
-              ? null
-              : `Top ${chosen.potentialTopPercent}% at potential`,
-            chosen.playable ? null : "a position to learn",
-            sameAsSlot ? "same as his slot" : null,
-          ]
-            .filter((part) => part !== null)
-            .join(" · ")
-            .replace(/^a /, "A ")
-        ) : (
-          "No playable slot yet: choose one to learn"
-        )}
-      </Detail>
+        </Detail>
+      ) : chosen ? (
+        notes && (
+          <Detail>{notes.replace(/^./, (first) => first.toUpperCase())}</Detail>
+        )
+      ) : (
+        <Detail>No playable slot yet: choose one to learn</Detail>
+      )}
     </>
   );
 }

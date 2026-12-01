@@ -1270,8 +1270,8 @@ pub struct SquadFmTrainingDevelopmentOptionDto {
     /// Whether he can play the slot's positions today.
     pub playable: bool,
     /// Where his potential stands among the slot's players in the save, as a top percentage
-    /// from 1 to 100; absent for a slot the save's position rule does not rank him in.
-    pub potential_top_percent: Option<u8>,
+    /// from 1 to 100.
+    pub potential_top_percent: u8,
 }
 
 /// Where a player young enough to develop is growing.
@@ -1303,9 +1303,9 @@ impl From<FmTrainingDevelopment> for SquadFmTrainingDevelopmentDto {
                     current_score: option.current_score,
                     potential_score: option.potential_score,
                     playable: option.playable,
-                    potential_top_percent: option
-                        .potential_rank
-                        .map(|rank| ((1.0 - rank) * 100.0).ceil().clamp(1.0, 100.0) as u8),
+                    potential_top_percent: ((1.0 - option.potential_rank) * 100.0)
+                        .ceil()
+                        .clamp(1.0, 100.0) as u8,
                 })
                 .collect(),
         }
