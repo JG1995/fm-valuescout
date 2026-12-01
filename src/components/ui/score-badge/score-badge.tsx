@@ -2,6 +2,7 @@ import { cn } from "@/utils/cn";
 import {
   type ScoreTier,
   scoreBadgeAccessibleName,
+  scoreTextClass,
   scoreToTier,
   tierLabel,
 } from "./score-tier";
@@ -13,13 +14,6 @@ type ScoreBadgeProps = {
   roleName: string;
   variant?: ScoreBadgeVariant;
   className?: string;
-};
-
-const tierTextClass: Record<ScoreTier, string> = {
-  1: "text-score-1",
-  2: "text-score-2",
-  3: "text-score-3",
-  4: "text-score-4",
 };
 
 const tierBorderClass: Record<ScoreTier, string> = {
@@ -46,7 +40,7 @@ export function ScoreBadge({
   const tier = scoreToTier(score);
   const label = tierLabel(tier);
   const accessibleName = scoreBadgeAccessibleName(roleName, score);
-  const coloured = variant === "muted" ? undefined : tierTextClass[tier];
+  const coloured = variant === "muted" ? undefined : scoreTextClass(score);
   const bordered = variant === "card" ? tierBorderClass[tier] : undefined;
 
   return (

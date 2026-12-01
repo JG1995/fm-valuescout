@@ -3,6 +3,7 @@ import {
   compactSelectClasses,
   selectClasses,
 } from "@/components/ui/field/field-styles";
+import { scoreTextClass } from "@/components/ui/score-badge/score-tier";
 import { Switch } from "@/components/ui/switch/switch";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import { cn } from "@/utils/cn";
@@ -231,8 +232,9 @@ export function DevelopmentPipeline({
 }
 
 /**
- * A player's score in a slot now and at his potential and, where the slot is a
- * choice, his potential's standing among the slot's players in the save.
+ * A player's score in a slot now and at his potential. Where the slot is a
+ * choice, the scores take their tier's colour and his potential's standing
+ * among the slot's players in the save follows them.
  */
 function Scores({
   current,
@@ -243,28 +245,33 @@ function Scores({
   potential: number;
   topPercent?: number;
 }) {
+  const chosen = topPercent !== undefined;
   return (
     <span
       className="font-mono text-mono-sm whitespace-nowrap tabular-nums"
       title={
-        topPercent === undefined
-          ? "His score in the slot now, and at his potential"
-          : "His score in the slot now and at his potential, and where his potential stands among the slot's players in the save"
+        chosen
+          ? "His score in the slot now and at his potential, and where his potential stands among the slot's players in the save"
+          : "His score in the slot now, and at his potential"
       }
     >
-      {current}
+      <span className={chosen ? scoreTextClass(current) : undefined}>
+        {current}
+      </span>
       <span aria-hidden="true" className="px-1 text-on-surface-variant">
         →
       </span>
       <span className="sr-only"> now, </span>
-      {potential}
+      <span className={chosen ? scoreTextClass(potential) : undefined}>
+        {potential}
+      </span>
       <span className="sr-only"> at potential</span>
-      {topPercent === undefined ? null : (
+      {chosen ? (
         <span className="pl-2 text-on-surface-variant">
           <span className="sr-only">, </span>
           Top {topPercent}%
         </span>
-      )}
+      ) : null}
     </span>
   );
 }
@@ -291,7 +298,12 @@ function SlotOption({
         ) : null}
       </span>
       <span className="sr-only">, </span>
-      <span className="w-6 text-right font-mono text-mono-sm tabular-nums">
+      <span
+        className={cn(
+          "w-6 text-right font-mono text-mono-sm tabular-nums",
+          scoreTextClass(option.potentialScore),
+        )}
+      >
         {option.potentialScore}
       </span>
       <span className="sr-only"> at potential, </span>

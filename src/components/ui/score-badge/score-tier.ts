@@ -15,6 +15,18 @@ export function scoreToTier(score: number): ScoreTier {
   return 1;
 }
 
+const TIER_TEXT_CLASSES: Record<ScoreTier, string> = {
+  1: "text-score-1",
+  2: "text-score-2",
+  3: "text-score-3",
+  4: "text-score-4",
+};
+
+/** The score ramp's text colour for a 0–100 role score. */
+export function scoreTextClass(score: number): string {
+  return TIER_TEXT_CLASSES[scoreToTier(score)];
+}
+
 export function tierLabel(tier: ScoreTier): string {
   return TIER_LABELS[tier];
 }

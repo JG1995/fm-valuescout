@@ -337,6 +337,10 @@ describe("Training workspace", () => {
     expect(prospect).toHaveTextContent(
       "Unplaced Prospect · 19No slotAMR/MR · Inside Forward58",
     );
+    // A slot that is not trained keeps its scores muted.
+    expect(within(prospect).getByText("58").className).not.toMatch(
+      /text-score-/,
+    );
     // By Planner slot, his development slot is shown but not trained.
     expect(prospect).toHaveTextContent(
       "at potentialUnchangedUnchangedQuickness",
@@ -505,6 +509,17 @@ describe("Training workspace", () => {
       "DCL · Centre-Back, 55 at potential, Top 60%",
     ]);
     expect(wingerRow).toHaveTextContent("60→ now, 85 at potential, Top 3%");
+    // Scores take their tier's colour, in the list and beside the slot.
+    const [strikerOption, wingOption, centreBackOption] =
+      within(wingerRow).getAllByRole("option");
+    expect(within(strikerOption).getByText("85")).toHaveClass("text-score-4");
+    expect(within(wingOption).getByText("75")).toHaveClass("text-score-3");
+    expect(within(centreBackOption).getByText("55")).toHaveClass(
+      "text-score-2",
+    );
+    const chosenScores = within(wingerRow).getByTitle(/His score in the slot/);
+    expect(within(chosenScores).getByText("60")).toHaveClass("text-score-2");
+    expect(within(chosenScores).getByText("85")).toHaveClass("text-score-4");
     // A player in no squad trains his development slot too, and is not away
     // from any slot.
     const prospect = await row("Unplaced Prospect");
