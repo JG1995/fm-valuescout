@@ -1,5 +1,6 @@
 import type {
   DashboardExpiringContracts,
+  DashboardFmShortlist,
   DashboardProspects,
   DashboardSignings,
   DashboardSigningsRequest,
@@ -25,11 +26,17 @@ let signingsRequests: DashboardSigningsRequest[] = [];
 let signingsError: string | null = null;
 let expiringContracts: DashboardExpiringContracts | null = NO_CONTRACTS;
 let prospects: DashboardProspects | null = NO_PROSPECTS;
+let fmShortlist: DashboardFmShortlist | Error = new Error(
+  "no FM shortlist set",
+);
+let fmShortlistRequests: DashboardSigningsRequest[] = [];
 
 export function resetDashboardIpcMock() {
   signingsResolver = () => null;
   signingsRequests = [];
   signingsError = null;
+  fmShortlist = new Error("no FM shortlist set");
+  fmShortlistRequests = [];
   expiringContracts = NO_CONTRACTS;
   prospects = NO_PROSPECTS;
 }
@@ -69,6 +76,31 @@ export function resolveDashboardSigningsIpcMock(args: unknown) {
     throw new Error(signingsError);
   }
   return signingsResolver(request);
+}
+
+/** What every later `send_dashboard_signings_to_fm` answers: the list FM holds, or its error. */
+export function setDashboardFmShortlistIpcMock(
+  next: DashboardFmShortlist | Error,
+) {
+  fmShortlist = next;
+}
+
+export function getDashboardFmShortlistIpcRequests() {
+  return fmShortlistRequests;
+}
+
+export function resolveDashboardFmShortlistIpcMock(args: unknown) {
+  const request = args as DashboardSigningsRequest;
+  fmShortlistRequests.push({
+    mode: request.mode,
+    shortlistId: request.shortlistId ?? null,
+    laneId: request.laneId ?? null,
+    seasonStats: request.seasonStats,
+  });
+  if (fmShortlist instanceof Error) {
+    throw fmShortlist;
+  }
+  return fmShortlist;
 }
 
 export function resolveDashboardExpiringContractsIpcMock() {

@@ -105,6 +105,7 @@ pub fn run() {
             features::club_dna::commands::set_club_dna,
             features::club_dna::commands::remove_club_dna,
             features::dashboard::commands::get_dashboard_signings,
+            features::dashboard::commands::send_dashboard_signings_to_fm,
             features::dashboard::commands::get_dashboard_expiring_contracts,
             features::dashboard::commands::get_dashboard_prospects,
             features::managed_club::commands::get_managed_club,

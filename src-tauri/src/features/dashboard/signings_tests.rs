@@ -5,8 +5,8 @@ use crate::features::planner::tactic::{default_tactic, save_tactic};
 use crate::features::snapshot;
 
 use super::signings::{
-    age_penalty, get_signings, IncumbentSource, LineupSlot, Recommendation, ScoreBasis, ScoreMode,
-    Signings, SigningsRequest,
+    age_penalty, get_signings, score_signings, IncumbentSource, LineupSlot, Recommendation,
+    ScoreBasis, ScoreMode, Signings, SigningsRequest,
 };
 use super::test_support::{open_with_players, player, Fixture, HOME_CLUB, OTHER_CLUB};
 
@@ -110,6 +110,46 @@ fn ranks_shortlisted_players_by_improvement_over_each_slots_incumbent() {
     let best = &signings.recommendations[0];
     assert_eq!(best.club.as_deref(), Some(OTHER_CLUB));
     assert_eq!(best.minutes, None);
+}
+
+#[test]
+fn the_whole_ranking_lists_every_recommendation_past_the_ones_a_read_returns() {
+    let mut players = vec![player(1, "Home Keeper", HOME_CLUB, "GK")];
+    let keepers = (10..30).collect::<Vec<i64>>();
+    for uid in &keepers {
+        players.push(player(*uid, "Away Keeper", OTHER_CLUB, "GK"));
+    }
+    let fixture = open_with_players(&players);
+    fixture.set_slot_score(1, "goalkeeper", 50);
+    for uid in &keepers {
+        // A higher Unique ID scores higher, so the ranking runs from 29 down to 10.
+        fixture.set_slot_score(*uid, "goalkeeper", 50 + u8::try_from(*uid).expect("score"));
+    }
+    let request = SigningsRequest {
+        shortlist_id: Some(fixture.add_shortlist("Targets", &keepers)),
+        ..GENERAL
+    };
+
+    let scored = score_signings(
+        &fixture.conn,
+        &GroupsSource::Uncached,
+        fixture.save_id,
+        request,
+    )
+    .expect("score signings")
+    .expect("signings for a managed club");
+
+    let shown = scored.answer(None).expect("answer");
+    assert_eq!(
+        (shown.recommendations.len(), shown.total_recommendations),
+        (12, 20)
+    );
+    assert_eq!(
+        scored.recommended_uids(None),
+        Ok(keepers.iter().rev().copied().collect::<Vec<_>>())
+    );
+    assert_eq!(scored.recommended_uids(Some("left_back")), Ok(Vec::new()));
+    assert!(scored.recommended_uids(Some("no_such_slot")).is_err());
 }
 
 #[test]

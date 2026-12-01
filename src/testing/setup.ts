@@ -50,6 +50,7 @@ import {
 import {
   resetDashboardIpcMock,
   resolveDashboardExpiringContractsIpcMock,
+  resolveDashboardFmShortlistIpcMock,
   resolveDashboardProspectsIpcMock,
   resolveDashboardSigningsIpcMock,
 } from "@/testing/dashboard-ipc-mock";
@@ -339,6 +340,10 @@ function registerIpcMocks() {
 
     if (cmd === "get_dashboard_signings") {
       return resolveDashboardSigningsIpcMock(args);
+    }
+
+    if (cmd === "send_dashboard_signings_to_fm") {
+      return resolveDashboardFmShortlistIpcMock(args);
     }
 
     if (cmd === "get_dashboard_expiring_contracts") {

@@ -394,6 +394,41 @@ pub(crate) fn score_signings(
 }
 
 impl ScoredSignings {
+    fn lane_filter(&self, lane_id: Option<&str>) -> Result<Option<usize>, String> {
+        lane_id
+            .map(|lane_id| {
+                self.tactic
+                    .lanes
+                    .iter()
+                    .position(|lane| lane.lane_id == lane_id)
+                    .ok_or_else(|| format!("unknown tactic lane: {lane_id}"))
+            })
+            .transpose()
+    }
+
+    /// Every recommended signing for one slot or for every slot, best first.
+    fn ranked(&self, lane_filter: Option<usize>) -> Vec<Recommendation> {
+        let mut recommendations = self
+            .candidates
+            .iter()
+            .filter_map(|player| {
+                recommend(player, &self.tactic, &self.incumbent_scores, lane_filter)
+            })
+            .collect::<Vec<_>>();
+        recommendations.sort_by(by_improvement);
+        recommendations
+    }
+
+    /// The Unique ID of every recommended signing for the slot `lane_id` or for every slot,
+    /// best first: the whole ranking `answer` returns the top of.
+    pub(crate) fn recommended_uids(&self, lane_id: Option<&str>) -> Result<Vec<i64>, String> {
+        Ok(self
+            .ranked(self.lane_filter(lane_id)?)
+            .into_iter()
+            .map(|recommendation| recommendation.uid)
+            .collect())
+    }
+
     /// The starting XI and the recommended signings, ranked for the slot `lane_id` or for
     /// every slot.
     pub(crate) fn answer(&self, lane_id: Option<&str>) -> Result<Signings, String> {
@@ -405,19 +440,8 @@ impl ScoredSignings {
             candidates,
             ..
         } = self;
-        let lane_filter = lane_id
-            .map(|lane_id| {
-                tactic
-                    .lanes
-                    .iter()
-                    .position(|lane| lane.lane_id == lane_id)
-                    .ok_or_else(|| format!("unknown tactic lane: {lane_id}"))
-            })
-            .transpose()?;
-        let mut recommendations = candidates
-            .iter()
-            .filter_map(|player| recommend(player, tactic, incumbent_scores, lane_filter))
-            .collect::<Vec<_>>();
+        let lane_filter = self.lane_filter(lane_id)?;
+        let mut recommendations = self.ranked(lane_filter);
         let held_back = candidates
             .iter()
             .filter(|player| {
@@ -436,7 +460,6 @@ impl ScoredSignings {
             .iter()
             .filter(|player| player.under_minimum_minutes)
             .count();
-        recommendations.sort_by(by_improvement);
         let total_recommendations = recommendations.len();
         recommendations.truncate(MAX_RECOMMENDATIONS);
 

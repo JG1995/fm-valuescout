@@ -350,6 +350,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         };
         let json = serde_json::to_string_pretty(&status).expect("serialize");
         let path = status_path(bridge_dir);

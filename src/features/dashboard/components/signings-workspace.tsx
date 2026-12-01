@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   CircleAlert,
@@ -10,19 +10,23 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button/button";
+import { useDoneFlash } from "@/components/ui/button/use-done-flash";
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
 import { selectClasses } from "@/components/ui/field/field-styles";
 import { Panel } from "@/components/ui/panel/panel";
 import { cn } from "@/utils/cn";
 import { formatCount } from "@/utils/format";
 import { dashboardSigningsQueryOptions } from "../api/dashboard-query-options";
+import { sendSigningsToFm } from "../api/send-signings-to-fm";
 import type {
   DashboardContext,
+  DashboardFmShortlist,
   DashboardGraphics,
   DashboardLineupSlot,
   DashboardRecruitmentFilter,
   DashboardScoreMode,
   DashboardSignings,
+  DashboardSigningsRequest,
 } from "../types/dashboard";
 import { slotLabel } from "../utils/slot-label";
 import { CardGrid } from "./card-grid";
@@ -343,6 +347,58 @@ function SigningsEmptyState({
   );
 }
 
+function sameRequest(
+  left: DashboardSigningsRequest | undefined,
+  right: DashboardSigningsRequest,
+) {
+  return (
+    left?.mode === right.mode &&
+    left.shortlistId === right.shortlistId &&
+    left.laneId === right.laneId &&
+    left.seasonStats === right.seasonStats
+  );
+}
+
+/**
+ * What FM made of the shortlist. A complete list is only announced, because
+ * the button's tick already says so; a failure or a shorter list is shown.
+ */
+function FmShortlistResult({
+  shortlist,
+  error,
+}: {
+  shortlist: DashboardFmShortlist | undefined;
+  error: Error | null;
+}) {
+  // A line under the summary, spaced as the recruitment filter note is.
+  const lineClass = "-mt-1 shrink-0 px-4 pb-2 text-body-sm";
+  if (error) {
+    return (
+      <p className={cn(lineClass, "text-error")} role="alert">
+        {error.message}
+      </p>
+    );
+  }
+  if (!shortlist) {
+    return null;
+  }
+  return (
+    <p
+      className={
+        shortlist.leftOut > 0
+          ? cn(lineClass, "text-on-surface-variant")
+          : "sr-only"
+      }
+      role="status"
+    >
+      {`${plural(shortlist.players, "player")} on ${shortlist.name} in FM`}
+      {shortlist.leftOut > 0
+        ? ` · ${formatCount(shortlist.leftOut)} left out`
+        : null}
+    </p>
+  );
+}
+
 /**
  * The best recommended signings as cards, the club's starting XI they are
  * measured against, and the per-slot view behind the cards. All three read one
@@ -387,6 +443,20 @@ export function SigningsWorkspace({
     }),
   );
   const signings = query.data ?? null;
+  const request: DashboardSigningsRequest = {
+    mode,
+    shortlistId,
+    laneId,
+    seasonStats,
+  };
+  const [sent, flashSent] = useDoneFlash();
+  // FM gets the whole ranking of the request, not only the cards shown.
+  const send = useMutation({
+    mutationFn: sendSigningsToFm,
+    onSuccess: flashSent,
+  });
+  // A result belongs to the request it was sent for.
+  const sendShown = sameRequest(send.variables, request);
   const slots = useMemo(
     () => new Map(signings?.slots.map((slot) => [slot.laneId, slot])),
     [signings],
@@ -434,6 +504,20 @@ export function SigningsWorkspace({
           available={signings?.seasonStatsAvailable}
           minimumMinutes={signings?.minimumMinutes}
           onChange={onSeasonStatsChange}
+        />
+        <Button
+          variant="secondary"
+          size="icon"
+          icon={ListPlus}
+          aria-label="Send all to an FM shortlist"
+          loading={send.isPending}
+          done={sent}
+          disabled={
+            !signings ||
+            signings.totalRecommendations === 0 ||
+            query.isPlaceholderData
+          }
+          onClick={() => send.mutate(request)}
         />
       </div>
       {expandable ? (
@@ -528,6 +612,9 @@ export function SigningsWorkspace({
               candidateNoun={candidateNoun}
               describeFilter={describeRecruitmentFilter}
             />
+            {sendShown ? (
+              <FmShortlistResult shortlist={send.data} error={send.error} />
+            ) : null}
             <div
               className={cn(
                 "flex flex-1 border-t border-outline-variant",
