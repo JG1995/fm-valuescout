@@ -173,7 +173,9 @@ pub(crate) fn apply_staff_limits(
 
 /// The needs FM's limits set, keyed by scope and target job, and the enabled Planner teams FM
 /// sent limits for. Rows of FM jobs that fill one target add up. The first team's Manager is the
-/// user, so it sets no need.
+/// user, so it sets no need. A team with no Assistant Manager row counts its assistant in the
+/// Coaches row, "Coaches (Assistant, General, Goalkeeping, Fitness)", so one of those coaches
+/// becomes its Assistant Manager need.
 fn needs_from_limits(
     limits: &StaffLimitsResult,
     enabled: &[&str],
@@ -211,6 +213,16 @@ fn needs_from_limits(
                 *needs
                     .entry((need_scope.to_string(), target.to_string()))
                     .or_default() += i64::from(job.max.max(0));
+            }
+        }
+        let assistant_manager = (scope.to_string(), "assistant_manager".to_string());
+        if !needs.contains_key(&assistant_manager) {
+            if let Some(coaches) = needs
+                .get_mut(&(scope.to_string(), "coaches".to_string()))
+                .filter(|coaches| **coaches > 0)
+            {
+                *coaches -= 1;
+                needs.insert(assistant_manager, 1);
             }
         }
     }
