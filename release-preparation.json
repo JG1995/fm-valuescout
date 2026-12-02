@@ -1,5 +1,5 @@
 {
-  "intent": "minor",
-  "sequence": 63,
-  "version": "0.42.0"
+  "intent": "patch",
+  "sequence": 64,
+  "version": "0.42.1"
 }
