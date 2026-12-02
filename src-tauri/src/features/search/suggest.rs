@@ -1,6 +1,7 @@
 //! Ctrl+K player-name suggestions, ranked from an in-memory list of the current snapshot.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 
@@ -24,8 +25,8 @@ pub struct PlayerSuggestHit {
 
 /// The active save's current-snapshot players, sorted by CA descending then UID.
 ///
-/// Names are ASCII-lowercased, which is the case folding SQLite's `NOCASE` and `LIKE` apply,
-/// and stored back to back in one string to keep the list small at a million players.
+/// Names are folded by [`fold_name`] and stored back to back in one string to keep the list
+/// small at a million players.
 pub struct SuggestionIndex {
     snapshot_id: i64,
     names: String,
@@ -44,10 +45,11 @@ struct IndexedPlayer {
 pub fn suggest_players(
     db: &Db,
     cache: &SuggestionCache,
-    query: &str,
+    query_text: &str,
     limit: usize,
 ) -> Result<Vec<PlayerSuggestHit>, String> {
-    let query = query.trim().to_ascii_lowercase();
+    let mut query = String::new();
+    fold_name(query_text.trim(), &mut query);
     if query.is_empty() {
         return Ok(Vec::new());
     }
@@ -143,7 +145,7 @@ fn load_index(conn: &Connection) -> Result<Option<SuggestionIndex>, String> {
             .get_ref(1)
             .and_then(|value| Ok(value.as_str()?))
             .map_err(|error| error.to_string())?;
-        names.extend(name.chars().map(|ch| ch.to_ascii_lowercase()));
+        fold_name(name, &mut names);
         players.push(IndexedPlayer {
             uid: row.get(0).map_err(|error| error.to_string())?,
             ca: row.get(2).map_err(|error| error.to_string())?,
@@ -157,6 +159,58 @@ fn load_index(conn: &Connection) -> Result<Option<SuggestionIndex>, String> {
         names,
         players,
     }))
+}
+
+/// Lowercase Latin letters with diacritics and the plain letters they match. The last entry
+/// drops the combining marks of a name stored in decomposed form.
+const LATIN_FOLDS: [(&str, &str); 24] = [
+    ("a", "àáâãäåāăąǎǟǡǻȁȃȧạảấầẩẫậắằẳẵặ"),
+    ("c", "çćĉċč"),
+    ("d", "ďđð"),
+    ("e", "èéêëēĕėęěȅȇȩẹẻẽếềểễệ"),
+    ("g", "ĝğġģǧǵ"),
+    ("h", "ĥħ"),
+    ("i", "ìíîïĩīĭįıǐȉȋỉị"),
+    ("j", "ĵ"),
+    ("k", "ķǩ"),
+    ("l", "ĺļľŀł"),
+    ("n", "ñńņňŉǹ"),
+    ("o", "òóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱọỏốồổỗộớờởỡợ"),
+    ("r", "ŕŗřȑȓ"),
+    ("s", "śŝşšș"),
+    ("t", "ţťŧț"),
+    ("u", "ùúûüũūŭůűųưǔǖǘǚǜȕȗụủứừửữự"),
+    ("w", "ŵẁẃẅ"),
+    ("y", "ýÿŷȳỳỵỷỹ"),
+    ("z", "źżž"),
+    ("ae", "æǽ"),
+    ("oe", "œ"),
+    ("ss", "ß"),
+    ("th", "þ"),
+    ("", "\u{300}\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u{308}\u{30a}\u{30b}\u{30c}\u{31b}\u{323}\u{327}\u{328}"),
+];
+
+/// Appends `name` lowercased and with Latin diacritics removed, so "Šeško" matches "sesko".
+fn fold_name(name: &str, folded: &mut String) {
+    static FOLDS: OnceLock<HashMap<char, &str>> = OnceLock::new();
+    let folds = FOLDS.get_or_init(|| {
+        LATIN_FOLDS
+            .iter()
+            .flat_map(|&(base, letters)| letters.chars().map(move |letter| (letter, base)))
+            .collect()
+    });
+    for ch in name.chars() {
+        if ch.is_ascii() {
+            folded.push(ch.to_ascii_lowercase());
+            continue;
+        }
+        for lower in ch.to_lowercase() {
+            match folds.get(&lower) {
+                Some(base) => folded.push_str(base),
+                None => folded.push(lower),
+            }
+        }
+    }
 }
 
 fn read_names(
@@ -217,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn ranks_exact_then_prefix_then_contains_by_ca_then_uid_with_ascii_case_folding() {
+    fn ranks_exact_then_prefix_then_contains_by_ca_then_uid_with_case_folding() {
         let (_temp_dir, db) = crate::db::open_with_golden_snapshot();
         for (uid, name, ca) in [
             (1, "Alex", 100),
@@ -246,9 +300,31 @@ mod tests {
             }]
         );
 
-        // Only ASCII letters fold, as in SQLite's NOCASE and LIKE.
-        assert_eq!(uids(&suggest(&db, &cache, "élodie", 10)), vec![9]);
-        assert_eq!(uids(&suggest(&db, &cache, "ÉLODIE", 10)), vec![8]);
+        assert_eq!(uids(&suggest(&db, &cache, "élodie", 10)), vec![8, 9]);
+        assert_eq!(uids(&suggest(&db, &cache, "ÉLODIE", 10)), vec![8, 9]);
+    }
+
+    #[test]
+    fn names_match_without_their_diacritics_and_keep_them_in_the_result() {
+        let (_temp_dir, db) = crate::db::open_with_golden_snapshot();
+        for (uid, name, ca) in [
+            (1, "Martin Ødegaard", 170),
+            (2, "Benjamin Šeško", 150),
+            (3, "Nguyễn Đình Bắc", 120),
+            (4, "Kylian Mbappé", 190),
+        ] {
+            add_player(&db, uid, name, ca);
+        }
+        let cache = SuggestionCache::new(1);
+
+        let hits = suggest(&db, &cache, "odegaard", 10);
+        assert_eq!(uids(&hits), vec![1]);
+        assert_eq!(hits[0].name, "Martin Ødegaard");
+        assert_eq!(uids(&suggest(&db, &cache, "sesko", 10)), vec![2]);
+        assert_eq!(uids(&suggest(&db, &cache, "nguyen dinh", 10)), vec![3]);
+        assert_eq!(uids(&suggest(&db, &cache, "mbappe", 10)), vec![4]);
+        assert_eq!(uids(&suggest(&db, &cache, "Šeško", 10)), vec![2]);
+        assert_eq!(uids(&suggest(&db, &cache, "Kylian Mbappé", 10)), vec![4]);
     }
 
     #[test]

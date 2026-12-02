@@ -68,10 +68,25 @@ export function GlobalPlayerSearch() {
     };
   }, []);
 
-  const { data: hits = [] } = useQuery(suggestPlayersQueryOptions(debounced));
-  const showPopover = open && debounced.length > 0 && hits.length > 0;
-  const { anchorRef, popoverRef, popover } =
-    useAnchoredPopover<HTMLDivElement>(showPopover);
+  const {
+    data: hits = [],
+    isSuccess,
+    isError,
+  } = useQuery(suggestPlayersQueryOptions(debounced));
+  const searching = open && debounced.length > 0;
+  const showPopover = searching && hits.length > 0;
+  // A settled search with nothing to list still answers: a typo and a failed
+  // read must not look like a search that has not run.
+  const emptyMessage = !searching
+    ? null
+    : isError
+      ? "Could not search players"
+      : isSuccess && hits.length === 0
+        ? "No players match"
+        : null;
+  const { anchorRef, popoverRef, popover } = useAnchoredPopover<HTMLDivElement>(
+    showPopover || emptyMessage !== null,
+  );
 
   const activateHit = (uid: number) => {
     setValue("");
@@ -108,6 +123,7 @@ export function GlobalPlayerSearch() {
           aria-controls={showPopover ? listboxId : undefined}
           aria-expanded={showPopover}
           aria-haspopup="listbox"
+          aria-keyshortcuts="Control+K"
           aria-label="Search players"
           className={searchFieldClasses}
           placeholder="Search players…"
@@ -183,8 +199,30 @@ export function GlobalPlayerSearch() {
           >
             <X aria-hidden className="size-3.5" />
           </button>
-        ) : null}
+        ) : (
+          // The shortcut is taught where it lands; the input names it for
+          // assistive technology.
+          <kbd
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border border-outline-variant px-1 font-mono text-mono-sm text-on-surface-variant"
+          >
+            Ctrl K
+          </kbd>
+        )}
       </div>
+      {emptyMessage !== null ? (
+        <div
+          ref={popoverRef}
+          className={cn(
+            "absolute z-20 m-0 mt-1 w-full rounded-xl border border-outline-variant bg-surface-container-highest px-3 py-2 text-body-sm shadow-overlay",
+            isError ? "text-error" : "text-on-surface-variant",
+          )}
+          popover={popover}
+          role="status"
+        >
+          {emptyMessage}
+        </div>
+      ) : null}
       {showPopover ? (
         <div
           ref={popoverRef}

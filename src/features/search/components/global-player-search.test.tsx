@@ -54,6 +54,40 @@ describe("top-bar global player search", () => {
     expect(field).toHaveFocus();
   });
 
+  it("teaches Ctrl+K in the empty field and names it on the input", async () => {
+    const user = userEvent.setup();
+    renderWithProviders();
+
+    const field = await screen.findByRole("combobox", {
+      name: "Search players",
+    });
+    expect(field).toHaveAttribute("aria-keyshortcuts", "Control+K");
+    expect(screen.getByText("Ctrl K")).toBeInTheDocument();
+
+    await user.type(field, "A");
+    expect(screen.queryByText("Ctrl K")).not.toBeInTheDocument();
+  });
+
+  it("says so when no player matches instead of showing nothing", async () => {
+    const user = userEvent.setup();
+    setSuggestPlayersOverride([]);
+    renderWithProviders();
+
+    const field = await screen.findByRole("combobox", {
+      name: "Search players",
+    });
+    await user.type(field, "Zzyzx");
+
+    expect(await screen.findByText("No players match")).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("listbox", { name: "Player suggestions" }),
+    ).not.toBeInTheDocument();
+
+    await user.clear(field);
+    expect(screen.queryByText("No players match")).not.toBeInTheDocument();
+  });
+
   it("debounces suggest_players by 200ms before querying", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({
