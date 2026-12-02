@@ -192,7 +192,7 @@ describe("LoadDataOutcome", () => {
 
     expect(
       screen.getByText(
-        /The kept snapshot from 2027-08-16 is later and stays current\./i,
+        /The kept snapshot from 16th August 2027 is later and stays current\./i,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/This snapshot is now the latest/i)).toBeNull();

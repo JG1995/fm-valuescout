@@ -2396,7 +2396,7 @@ mod tests {
             Err(error) => error,
         };
         assert!(
-            error.contains("already in progress"),
+            error.contains("still handling another request"),
             "unexpected gate error: {error}"
         );
         let stored: Option<String> =

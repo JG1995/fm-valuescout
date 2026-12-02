@@ -253,6 +253,7 @@ fn map_dump_request_error(error: DumpRequestError) -> LoadDataError {
         DumpRequestError::UnsupportedPlatform(_) => "unsupportedPlatform",
         DumpRequestError::Missing(_) => "missing",
         DumpRequestError::Corrupt(_) => "corrupt",
+        DumpRequestError::UnsupportedVersion(_) => "unsupportedVersion",
         DumpRequestError::Timeout(_) => "timeout",
         DumpRequestError::WriteFailed(_) => "writeFailed",
     }
@@ -472,6 +473,18 @@ mod tests {
             current_snapshot_id(&conn, active_save.id),
             Some(result.effective_snapshot.id)
         );
+    }
+
+    #[test]
+    fn an_outdated_plugin_is_its_own_scan_error_kind() {
+        let error = map_bridge_status_error(BridgeStatusError::UnsupportedVersion(
+            "unsupported bridge protocol version 1; expected 2".to_string(),
+        ));
+
+        assert!(matches!(
+            error,
+            LoadDataError::Scan { ref kind, .. } if kind == "unsupportedVersion"
+        ));
     }
 
     #[test]

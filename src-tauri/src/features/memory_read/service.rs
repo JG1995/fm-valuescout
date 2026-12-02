@@ -286,6 +286,8 @@ pub enum DumpRequestError {
     UnsupportedPlatform(String),
     Missing(String),
     Corrupt(String),
+    /// The plugin speaks another protocol version: the user updates it.
+    UnsupportedVersion(String),
     Timeout(String),
     WriteFailed(String),
 }
@@ -296,6 +298,7 @@ impl std::fmt::Display for DumpRequestError {
             Self::UnsupportedPlatform(message)
             | Self::Missing(message)
             | Self::Corrupt(message)
+            | Self::UnsupportedVersion(message)
             | Self::Timeout(message)
             | Self::WriteFailed(message) => write!(f, "{message}"),
         }
@@ -342,7 +345,7 @@ impl From<BridgeStatusError> for DumpRequestError {
             BridgeStatusError::UnsupportedPlatform(message) => Self::UnsupportedPlatform(message),
             BridgeStatusError::Missing(message) => Self::Missing(message),
             BridgeStatusError::Corrupt(message) => Self::Corrupt(message),
-            BridgeStatusError::UnsupportedVersion(message) => Self::Corrupt(message),
+            BridgeStatusError::UnsupportedVersion(message) => Self::UnsupportedVersion(message),
         }
     }
 }

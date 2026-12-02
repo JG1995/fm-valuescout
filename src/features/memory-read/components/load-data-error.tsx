@@ -15,9 +15,16 @@ export function loadDataErrorCopy(error: Error) {
             body: "Football Manager 27 must be running on Windows with the FmDataBridge plugin installed before Load Data can scan players.",
           };
         case "timeout":
+          // The scan never finished: FM27 is closed or at its start screen,
+          // the plugin is missing, or the scan outran the wait.
           return {
-            title: "Scan timed out",
-            body: error.message,
+            title: "Football Manager did not answer",
+            body: "Open your save in FM27 with the bridge plugin installed (Settings, Bridge), then use Load Data again.",
+          };
+        case "unsupportedVersion":
+          return {
+            title: "Bridge plugin out of date",
+            body: "Update the plugin under Settings, Bridge, restart FM27, then use Load Data again.",
           };
         default:
           return {
