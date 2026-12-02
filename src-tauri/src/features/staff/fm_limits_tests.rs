@@ -100,6 +100,7 @@ fn limits(coaches: i32, reserve_physios: i32) -> StaffLimitsResult {
                 10,
                 vec![
                     job(16, 1),
+                    job(20, 1),
                     job(104, 4),
                     job(12, reserve_physios),
                     job(14, 3),
@@ -135,7 +136,7 @@ fn the_first_read_sets_each_teams_needs_and_the_club_needs_from_the_first_team()
     assert_eq!(
         outcome,
         StaffLimitsOutcome::Followed {
-            changed: 11,
+            changed: 12,
             unread_teams: vec!["U18".to_string()],
         }
     );
@@ -148,6 +149,7 @@ fn the_first_read_sets_each_teams_needs_and_the_club_needs_from_the_first_team()
             need("club", "recruitment_analyst", 12),
             need("club", "scout", 16),
             need("club", "set_piece_coach", 1),
+            need("reserves", "assistant_manager", 1),
             need("reserves", "coaches", 4),
             need("reserves", "manager", 1),
             need("reserves", "physio", 2),
@@ -163,6 +165,38 @@ fn the_first_read_sets_each_teams_needs_and_the_club_needs_from_the_first_team()
         && limit.job_id == "coaches"
         && limit.slot_limit == 13));
     assert!(!targets.fm_limits.iter().any(|limit| limit.scope == "youth"));
+}
+
+/// The bridge's read on 2026-12-02 of a club whose board lists no Assistant Manager: each team's
+/// Coaches row was "Coaches (Assistant, General, Goalkeeping, Fitness)".
+#[test]
+fn a_team_without_an_assistant_manager_row_takes_the_assistant_from_its_coaches() {
+    let (_temp_dir, conn, context) = club();
+    let limits = StaffLimitsResult {
+        teams: vec![
+            team("senior", 0, vec![job(16, 1), job(104, 5), job(60, 2)]),
+            team("reserve", 15, vec![job(16, 1), job(20, 1), job(104, 3)]),
+            team("youth", 11, vec![job(16, 1), job(104, 0)]),
+        ],
+    };
+
+    apply_staff_limits(&conn, &context, &limits).expect("apply limits");
+
+    // The reserves' own Assistant Manager row leaves their coaches alone, and the youth team
+    // has no coach to take.
+    let coaching = needs(&conn)
+        .into_iter()
+        .filter(|(_, job_id, _)| matches!(job_id.as_str(), "assistant_manager" | "coaches"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        coaching,
+        vec![
+            need("reserves", "assistant_manager", 1),
+            need("reserves", "coaches", 3),
+            need("senior", "assistant_manager", 1),
+            need("senior", "coaches", 4),
+        ]
+    );
 }
 
 #[test]
