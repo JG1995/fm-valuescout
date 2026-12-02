@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-02
+
+### Fixed
+
+- **Sending recommended signings to an FM shortlist.** In v0.42.0 every send ended with "FM already has too many shortlists named …" and put the first recommended player on FM's default shortlist. The plugin read each new list back as empty, tried the same name with `(2)` to `(9)` added, and deleted its own list. It now reads the list the way FM's own Shortlist screen does. A list entry the plugin cannot read stops the send with an error instead of counting as missing, and the plugin logs each step of a send. Use **Update plugin** in Settings and restart FM to get the fix. If you sent a list with v0.42.0, remove that first player from your default shortlist in FM. A test build with this fix sent a list of 19 players in FM 27.1.1; the released plugin itself was not run in FM, so check the list in FM after sending.
+- **Assistant Manager needs for teams that count him as a coach.** For some teams, FM has no Assistant Manager limit and counts the assistant in **Coaches (Assistant, General, Goalkeeping, Fitness)**. Load Data gave such a team no Assistant Manager need, so the assignment optimizer filled every coach slot and left the team one over its limit. The team now gets an Assistant Manager need of 1 and a Coaches need one lower. This takes effect on the next Load Data, which resets those two needs for each affected team, including ones you edited by hand.
+
 ## [0.42.0] - 2026-12-02
 
 ### Added
