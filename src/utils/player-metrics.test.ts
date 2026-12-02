@@ -79,7 +79,7 @@ describe("player metric table metadata", () => {
     });
     expect(getPlayerMetric("age")).toMatchObject({
       align: "right",
-      defaultWidth: 144,
+      defaultWidth: 72,
       sortable: true,
     });
     expect(getPlayerMetric("attr.Acceleration")).toMatchObject({

@@ -102,6 +102,30 @@ export function groupsForMetrics<TMetric extends MetricPickerMetric>(
   return [...groups].sort((left, right) => rank(left) - rank(right));
 }
 
+/**
+ * Other words people search a field by, for the ids each pattern matches. A
+ * label can only say one of them.
+ */
+const SEARCH_ALIASES: readonly (readonly [RegExp, string])[] = [
+  [/(^|[.-])xg(_|-|$)/, "expected goals"],
+  [/\.xa(_|$)/, "expected assists"],
+  [/\.xgp(_|$)/, "expected goals prevented"],
+  [/^attr\.(Pace|Acceleration)$/, "speed"],
+  [/^contract_year$/, "contract expiry expires end"],
+  [/^wage$/, "salary"],
+  [/^value$/, "market value price"],
+  [/^pos\./, "position"],
+  [/^ca$/, "current ability"],
+  [/^pa$/, "potential ability"],
+  [/^nationality$/, "nation country"],
+];
+
+function searchAliases(metricId: string) {
+  return SEARCH_ALIASES.filter(([pattern]) => pattern.test(metricId))
+    .map(([, words]) => words)
+    .join(" ");
+}
+
 function categoryGroups<TMetric extends MetricPickerMetric>(
   metrics: readonly TMetric[],
   search: string,
@@ -111,7 +135,7 @@ function categoryGroups<TMetric extends MetricPickerMetric>(
     if (!term) {
       return true;
     }
-    return `${metric.label} ${metric.id} ${metric.roleFamily ?? ""}`
+    return `${metric.label} ${metric.id} ${metric.roleFamily ?? ""} ${searchAliases(metric.id)}`
       .toLowerCase()
       .includes(term);
   });

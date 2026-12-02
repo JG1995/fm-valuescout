@@ -59,7 +59,8 @@ export function PlannerClearAllControl({
         }
       >
         <p className="text-body-md text-on-surface-variant">
-          This clears every assignment from {joinPlannerTeamNames(teamNames)}.
+          Clears every assignment from {joinPlannerTeamNames(teamNames)}, pinned
+          players included. Cannot be undone.
         </p>
         {error ? (
           <p className="mt-3 text-body-sm text-error" role="alert">

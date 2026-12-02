@@ -636,6 +636,7 @@ export function StaffSearchResultsPanel({
   const removeColumn = usePlayerTableStore((state) => state.removeColumn);
   const moveColumn = usePlayerTableStore((state) => state.moveColumn);
   const setColumnWidth = usePlayerTableStore((state) => state.setColumnWidth);
+  const replaceLayout = usePlayerTableStore((state) => state.replaceLayout);
   const identityWidth = usePlayerTableStore(
     (state) => state.layouts[layoutId].identityWidth,
   );
@@ -910,6 +911,17 @@ export function StaffSearchResultsPanel({
     },
     [addColumns, fixedColumnIds, layoutId],
   );
+  const resetStoredColumns = useCallback(() => {
+    if (fixedColumnIds) return;
+    // An empty list is the store's request for the default layout.
+    replaceLayout(layoutId, []);
+    const defaultColumnIds =
+      usePlayerTableStore.getState().layouts[layoutId].columnIds;
+    // The sort stays on a visible column, as when its column is removed.
+    if (!defaultColumnIds.includes(sortBy)) {
+      onSortChange("ca", defaultDirForStaffSortField("ca"));
+    }
+  }, [fixedColumnIds, layoutId, onSortChange, replaceLayout, sortBy]);
   const moveStoredColumn = useCallback(
     (id: string, target: number) => {
       if (!fixedColumnIds) moveColumn(layoutId, id, target);
@@ -939,6 +951,7 @@ export function StaffSearchResultsPanel({
       configurable={!fixedColumnIds}
       onAddColumn={addStoredColumn}
       onRemoveColumn={removeStoredColumn}
+      onResetColumns={resetStoredColumns}
     />
   );
   // Dataset toggles owned by the toolbar dataset slot: the Shortlist switch

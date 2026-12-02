@@ -157,6 +157,23 @@ describe("one field grouping across pickers, Columns, and headers", () => {
     ]);
   });
 
+  it.each([
+    ["expected goals", "moneyball.xg"],
+    ["expected assists", "moneyball.xa"],
+    ["speed", "attr.Pace"],
+    ["expiry", "contract_year"],
+    ["salary", "wage"],
+    ["current ability", "ca"],
+  ])("finds a field by another name for it: %s", (term, metricId) => {
+    const found = groupsForMetrics(
+      SEARCH_METRICS as readonly MetricPickerMetric[],
+      term,
+      SEARCH_TABLE_GROUPS,
+    ).flatMap((group) => group.metrics.map((metric) => metric.id));
+
+    expect(found).toContain(metricId);
+  });
+
   it("files Position under Identity and Profile", () => {
     const identity = groupsForMetrics(
       SEARCH_METRICS as readonly MetricPickerMetric[],

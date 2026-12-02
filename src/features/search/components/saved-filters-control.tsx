@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button/button";
 import { TextField } from "@/components/ui/field/text-field";
 import { Modal } from "@/components/ui/modal/modal";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
+import { useAnchoredPopover } from "@/components/ui/use-anchored-popover";
+import { tacticColumnId } from "@/utils/tactic-ids";
 import {
   type SavedFilter,
   type SavedFilterColumnsChoice,
@@ -40,12 +42,16 @@ type SavedFiltersControlProps = {
   realisticAvailable: boolean;
   /** Search's current columns. */
   columnIds: readonly string[];
-  /** `columnIds` replaces Search's columns; without it, the rules' columns are added. */
+  /**
+   * `columnIds` replaces Search's columns; without it, the rules' columns are
+   * added. `sortColumnId` becomes the sort, best first, and is shown.
+   */
   onApply: (
     rules: FilterRule[],
     combine: FilterCombineMode,
     comparison: MoneyballComparison,
     columnIds?: readonly string[],
+    sortColumnId?: string,
   ) => void;
 };
 
@@ -55,6 +61,8 @@ type FilterSet = {
   combine: FilterCombineMode;
   comparison: MoneyballComparison;
   columnIds: string[];
+  /** A slot's own Role Score column, so its best fit lists first. */
+  sortColumnId?: string;
 };
 
 function sameColumns(left: readonly string[], right: readonly string[]) {
@@ -96,7 +104,16 @@ export function SavedFiltersControl({
   const [asking, setAsking] = useState<FilterSet | null>(null);
   const [dontAskAgain, setDontAskAgain] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  // The panel is wider than its button, which the toolbar can wrap to the
+  // window's left edge; the hook keeps the whole panel inside the window.
+  const {
+    anchorRef: buttonRef,
+    popoverRef,
+    popover,
+  } = useAnchoredPopover<HTMLButtonElement>(open, {
+    maxHeight: 448,
+    minWidth: 320,
+  });
   const panelId = useId();
   const applied = completeFilterRules(rules);
   const replaces = savedFilters.some(
@@ -134,6 +151,7 @@ export function SavedFiltersControl({
       defaulted.combine,
       set.comparison,
       choice === "replace" ? set.columnIds : undefined,
+      set.sortColumnId,
     );
   };
   const applySet = (set: FilterSet) => {
@@ -205,10 +223,12 @@ export function SavedFiltersControl({
       </button>
       {open ? (
         <div
+          ref={popoverRef}
+          popover={popover}
           id={panelId}
           role="dialog"
           aria-label="Saved filters"
-          className="absolute right-0 top-full z-30 mt-1 max-h-[28rem] w-80 animate-pop space-y-3 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 text-left shadow-overlay"
+          className="absolute right-0 top-full z-30 m-0 mt-1 max-h-[28rem] w-80 space-y-3 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 text-left shadow-overlay"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -312,6 +332,9 @@ export function SavedFiltersControl({
                             preset.rules,
                             preset.laneId,
                           ),
+                          sortColumnId:
+                            tacticColumnId("current", preset.laneId) ??
+                            undefined,
                         })
                       }
                     >

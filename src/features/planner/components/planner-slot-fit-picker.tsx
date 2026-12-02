@@ -352,6 +352,7 @@ export function PlannerSlotFitPicker({
               aria-expanded={showCandidates}
               aria-haspopup="listbox"
               className={`${fieldClasses} w-full`}
+              data-autofocus
               id={searchInputId}
               disabled={isMutating}
               role="combobox"

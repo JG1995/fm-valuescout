@@ -380,10 +380,11 @@ describe("search route", () => {
     expect(
       screen.getByRole("button", { name: "Add Tactic (Moneyball Score)" }),
     ).toBeDisabled();
-    expect(screen.getByText("No snapshot loaded: use Load Data")).toBeVisible();
+    // The empty state names the next step once, not a second line above it.
     expect(
       screen.getByText("No data loaded for this save"),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/No snapshot loaded/)).toBeNull();
     expect(getPlannerTacticIpcMockCalls()).toEqual([]);
     expect(getPlannerTacticOptionsIpcMockCalls()).toEqual([]);
     expect(getPlannerTacticSaveIpcMockCalls()).toEqual([]);
@@ -443,7 +444,14 @@ describe("search route", () => {
       expect.objectContaining({
         offset: 0,
         sortBy: "ca",
-        requestedFields: ["attr.Acceleration", "attr.Agility", "height"],
+        requestedFields: [
+          "attr.Acceleration",
+          "attr.Agility",
+          "contract_year",
+          "height",
+          "position",
+          "wage",
+        ],
       }),
     ]);
 
@@ -550,7 +558,17 @@ describe("search route", () => {
       ).toBeEnabled(),
     );
     const orderedLaneIds = ORDERED_TACTIC_LANE_IDS;
-    const nonTacticIds = ["age", "nationality", "height", "ca", "pa", "value"];
+    const nonTacticIds = [
+      "age",
+      "nationality",
+      "height",
+      "position",
+      "ca",
+      "pa",
+      "value",
+      "wage",
+      "contract_year",
+    ];
 
     await user.click(
       screen.getByRole("button", { name: "Add Tactic (Role Score)" }),
@@ -1384,30 +1402,31 @@ describe("search route", () => {
     expect(scroller).toHaveClass("h-full", "min-h-0", "overflow-auto");
     expect(scroller.parentElement).toHaveClass("relative", "min-h-0", "flex-1");
     expect(getLastSearchPlayersArgs()).toMatchObject({
-      requestedFields: ["height"],
+      requestedFields: ["contract_year", "height", "position", "wage"],
     });
   });
 
   it("bounds a wide grouped layout to fixed column widths in the same scroller", async () => {
     await resolveLoadDataIpcMock();
-    usePlayerTableStore.getState().addColumns("search", ["wage", "reputation"]);
+    usePlayerTableStore.getState().addColumns("search", ["reputation"]);
     setSearchPlayersOverride(manyPlayers(80));
     renderSearchRoute();
 
     const table = await screen.findByRole("table", {
       name: "Player search results",
     });
-    // 280 identity + 144 age + 160 nationality + 88 height + 72 CA + 72 PA + 112 value
-    // + 96 wage + 96 reputation. The bounded model fixes the table to
-    // exactly this sum so readable minimums hold and overflow stays in
-    // the same scroller instead of stretching cells.
+    // 280 identity + 72 age + 160 nationality + 88 height + 144 position
+    // + 72 CA + 72 PA + 112 value + 96 wage + 128 contract year
+    // + 96 reputation. The bounded model fixes the table to exactly this sum
+    // so readable minimums hold and overflow stays in the same scroller
+    // instead of stretching cells.
     expect(table).toHaveStyle({
-      minWidth: "1120px",
-      maxWidth: "1120px",
-      width: "1120px",
+      minWidth: "1320px",
+      maxWidth: "1320px",
+      width: "1320px",
     });
     const cols = table.querySelectorAll("col");
-    expect(cols).toHaveLength(9);
+    expect(cols).toHaveLength(11);
     expect(cols[0]).toHaveStyle({ width: "280px" });
     // Sticky identity plus the complete grouped + leaf header context.
     const headers = within(table).getAllByRole("columnheader");
@@ -1504,9 +1523,9 @@ describe("search route", () => {
       throw new Error("Expected the missing-score player row.");
     }
     expect(within(missingRow).queryAllByRole("img")).toHaveLength(0);
-    // Height is a default column now, so the missing-score row also renders
-    // its Height dash alongside the three score dashes.
-    expect(within(missingRow).getAllByText("—")).toHaveLength(4);
+    // The default Height, Position, Wage, and Contract year columns also
+    // render dashes for this row alongside the three score dashes.
+    expect(within(missingRow).getAllByText("—")).toHaveLength(7);
     expect(within(missingRow).getByText("16")).not.toHaveAttribute(
       "role",
       "img",
@@ -1559,7 +1578,13 @@ describe("search route", () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(getLastSearchPlayersArgs()).toMatchObject({
-        requestedFields: ["attr.Acceleration", "height"],
+        requestedFields: [
+          "attr.Acceleration",
+          "contract_year",
+          "height",
+          "position",
+          "wage",
+        ],
       });
     });
     expect(router.state.location.search).toMatchObject({
@@ -1628,19 +1653,25 @@ describe("search route", () => {
       within(dialog).queryByRole("checkbox", { name: "Division" }),
     ).toBeNull();
 
-    await user.click(within(dialog).getByRole("checkbox", { name: "Value" }));
-    expect(
-      usePlayerTableStore.getState().layouts.search.columnIds,
-    ).not.toContain("value");
+    // Market holds Value, Wage, and Contract year by default.
+    for (const name of ["Value", "Wage", "Contract year"]) {
+      await user.click(within(dialog).getByRole("checkbox", { name }));
+    }
+    const columnIds = usePlayerTableStore.getState().layouts.search.columnIds;
+    expect(columnIds).not.toContain("value");
+    expect(columnIds).not.toContain("wage");
+    expect(columnIds).not.toContain("contract_year");
     // The header run follows the same mapper: once reloaded, the emptied
-    // Market group is gone along with its leaf.
+    // Market group is gone along with its leaves.
     await waitFor(() => {
       const reloaded = screen.getByRole("table", {
         name: "Player search results",
       });
-      expect(
-        within(reloaded).queryByRole("columnheader", { name: "Value" }),
-      ).toBeNull();
+      for (const name of ["Value", "Wage", "Contract year"]) {
+        expect(
+          within(reloaded).queryByRole("columnheader", { name }),
+        ).toBeNull();
+      }
       expect(
         within(reloaded).queryByRole("columnheader", { name: "Market" }),
       ).toBeNull();
@@ -1712,7 +1743,14 @@ describe("search route", () => {
         expect(requests).toContainEqual(
           expect.objectContaining({
             offset,
-            requestedFields: ["attr.Acceleration", "attr.Agility", "height"],
+            requestedFields: [
+              "attr.Acceleration",
+              "attr.Agility",
+              "contract_year",
+              "height",
+              "position",
+              "wage",
+            ],
           }),
         );
       }
@@ -1780,10 +1818,13 @@ describe("search route", () => {
     expect(usePlayerTableStore.getState().layouts.search.columnIds).toEqual([
       "age",
       "nationality",
-      "ca",
       "height",
+      "ca",
+      "position",
       "pa",
       "value",
+      "wage",
+      "contract_year",
     ]);
     expect(router.state.location.search).toMatchObject({
       sort: "ca",
@@ -1795,7 +1836,7 @@ describe("search route", () => {
     );
     expect(screen.getByRole("menuitem", { name: "Move left" })).toBeDisabled();
     fireEvent.contextMenu(
-      within(table).getByRole("columnheader", { name: "Value" }),
+      within(table).getByRole("columnheader", { name: "Contract year" }),
     );
     expect(screen.getByRole("menuitem", { name: "Move right" })).toBeDisabled();
   });
@@ -3020,7 +3061,13 @@ describe("search route", () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(getLastSearchPlayersArgs()).toMatchObject({
-        requestedFields: ["height", "potential_role.goalkeeper_ip"],
+        requestedFields: [
+          "contract_year",
+          "height",
+          "position",
+          "potential_role.goalkeeper_ip",
+          "wage",
+        ],
       });
     });
   });
@@ -3475,7 +3522,7 @@ describe("search route", () => {
       within(table).queryByRole("columnheader", { name: /Acceleration/i }),
     ).toBeNull();
     expect(getLastSearchPlayersArgs()).toMatchObject({
-      requestedFields: ["height"],
+      requestedFields: ["contract_year", "height", "position", "wage"],
       filters: [
         { field: "role.deep_lying_playmaker_ip", op: "gte", value: 70 },
         { field: "attr.Acceleration", op: "gte", value: 12 },
@@ -3836,6 +3883,7 @@ describe("search route", () => {
     setRefreshSeasonStatsIpcMockPending();
     await user.click(refresh);
     await waitFor(() => expect(refresh).toBeDisabled());
+    expect(refresh).toHaveAccessibleName("Refreshing…");
     resolvePendingRefreshSeasonStats();
     expect(
       await screen.findByText(
@@ -3970,9 +4018,12 @@ describe("search route", () => {
             "age",
             "nationality",
             "height",
+            "position",
             "ca",
             "pa",
             "value",
+            "wage",
+            "contract_year",
             "moneyball.average_rating",
           ],
         ),
@@ -4164,10 +4215,15 @@ describe("search route", () => {
           combine: "and",
           comparison: "winger+wide_midfielder",
           filters: expected.map((rule) => expect.objectContaining(rule)),
+          // The best fit for the slot comes first, not the highest CA.
+          sort: "tactic_current.left_winger",
+          dir: "desc",
         });
         expect(getLastSearchPlayersArgs()).toMatchObject({
           comparison: "winger+wide_midfielder",
           filters: expected,
+          sortBy: "tactic_current.left_winger",
+          sortDir: "desc",
         });
       });
       expect(

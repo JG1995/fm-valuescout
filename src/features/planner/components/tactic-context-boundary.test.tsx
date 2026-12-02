@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -442,5 +448,83 @@ describe("PlannerTacticEditor recruitment filters", () => {
     expect(
       screen.getByRole("button", { name: "Add height filter (0)" }),
     ).toBeDisabled();
+  });
+});
+
+describe("PlannerTacticEditor unsaved changes", () => {
+  function renderEditor(hidden = false) {
+    const saveRequests: PlannerTactic[] = [];
+    vi.mocked(invokeCommand).mockImplementation(async (command, args) => {
+      if (command !== "save_planner_tactic") {
+        throw new Error(`Unexpected command ${command}`);
+      }
+      const request = args as PlannerContext & { tactic: PlannerTactic };
+      saveRequests.push(request.tactic);
+      return request.tactic;
+    });
+    render(
+      provider(
+        queryClient(),
+        <div hidden={hidden}>
+          <PlannerTacticEditor
+            context={contextA}
+            activeSaveRefreshError={false}
+            isActiveSaveUnavailable={false}
+            tactic={resolvePlannerTacticIpcMock()}
+            options={resolvePlannerTacticOptionsIpcMock()}
+            renderRecruitmentFilters={() => null}
+          />
+        </div>,
+      ),
+    );
+    return saveRequests;
+  }
+
+  const pressSave = () =>
+    fireEvent.keyDown(document.body, { key: "s", ctrlKey: true });
+
+  async function editWeight(user: ReturnType<typeof userEvent.setup>) {
+    screen
+      .getByRole("slider", { name: "IP/OOP score weight", hidden: true })
+      .focus();
+    await user.keyboard("{ArrowRight}");
+  }
+
+  it("enables Save and marks the draft unsaved only while it differs, and saves it with Ctrl+S", async () => {
+    const user = userEvent.setup();
+    const saveRequests = renderEditor();
+    const save = screen.getByRole("button", { name: "Save tactic" });
+
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-keyshortcuts", "Control+S");
+    expect(save).toHaveAccessibleDescription("Ctrl+S");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+    // Nothing to save, but the visible editor still takes the keystroke so the
+    // WebView does not offer to save the page.
+    expect(pressSave()).toBe(false);
+    expect(saveRequests).toHaveLength(0);
+
+    await editWeight(user);
+    expect(save).toBeEnabled();
+    expect(screen.getByText("Unsaved")).toBeInTheDocument();
+
+    expect(pressSave()).toBe(false);
+    await waitFor(() => expect(saveRequests).toHaveLength(1));
+    expect(saveRequests[0].lanes[0].ipWeight).toBe(0.51);
+    await waitFor(() => expect(screen.queryByText("Unsaved")).toBeNull());
+    expect(save).toBeDisabled();
+  });
+
+  it("leaves Ctrl+S alone while its workspace is hidden", async () => {
+    const user = userEvent.setup();
+    const saveRequests = renderEditor(true);
+
+    await editWeight(user);
+    expect(
+      screen.getByRole("button", { name: "Save tactic", hidden: true }),
+    ).toBeEnabled();
+    expect(pressSave()).toBe(true);
+    await act(async () => {});
+    expect(saveRequests).toHaveLength(0);
   });
 });

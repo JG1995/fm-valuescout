@@ -16,7 +16,7 @@ import {
   PlayerTableHeader,
 } from "@/components/player-table/player-table-header";
 import {
-  formatTableDynamicCell as formatDynamicCell,
+  formatPlayerDynamicCell as formatDynamicCell,
   formatPlayerBasicCell,
   TABLE_NUMERIC_CELL_CLASS as NUM_CELL,
   TableScoreContent,
@@ -844,6 +844,19 @@ export function SearchResultsPanel({
       requested.sortBy,
     ],
   );
+  const resetColumns = useCallback(() => {
+    // An empty list is the store's request for the default layout.
+    replaceLayout(TABLE_ID, []);
+    const defaultColumnIds =
+      usePlayerTableStore.getState().layouts[TABLE_ID].columnIds;
+    // The sort stays on a visible column, as when its column is removed.
+    if (!defaultColumnIds.includes(requested.sortBy)) {
+      onSortChange(
+        DEFAULT_SEARCH_SORT_FIELD,
+        defaultDirForSortField(DEFAULT_SEARCH_SORT_FIELD),
+      );
+    }
+  }, [onSortChange, replaceLayout, requested.sortBy]);
   const moveColumn = useCallback(
     (metricId: string, targetIndex: number) =>
       moveStoredColumn(TABLE_ID, metricId, targetIndex),
@@ -869,6 +882,7 @@ export function SearchResultsPanel({
       visibleColumnIds={layout.columnIds}
       onAddColumn={addColumn}
       onRemoveColumn={removeColumn}
+      onResetColumns={resetColumns}
     />
   );
   const renderToolbar = (summary?: ReactNode) => (

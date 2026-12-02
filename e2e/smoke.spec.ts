@@ -2248,11 +2248,11 @@ test.describe("application smoke", () => {
     const narrow = await leafGeometry();
     expect(narrow.scrollerBox).not.toBeNull();
     expect(narrow.tableBox).not.toBeNull();
-    // The 2072px wide layout overflows the 1280 viewport in the scroller.
+    // The 2032px wide layout overflows the 1280 viewport in the scroller.
     expect(narrow.dimensions.scrollWidth).toBeGreaterThan(
       narrow.dimensions.clientWidth,
     );
-    expect(Math.abs((narrow.tableBox?.width ?? 0) - 2072)).toBeLessThanOrEqual(
+    expect(Math.abs((narrow.tableBox?.width ?? 0) - 2032)).toBeLessThanOrEqual(
       1,
     );
 
@@ -2262,9 +2262,9 @@ test.describe("application smoke", () => {
     expect(wide.tableBox).not.toBeNull();
     expect(wide.theadBox).not.toBeNull();
     // Ultrawide reveals more columns instead of stretching cells: the
-    // table keeps its bounded 2072px width inside the wider scroller.
+    // table keeps its bounded 2032px width inside the wider scroller.
     expect(wide.visibleLeafColumns).toBeGreaterThan(narrow.visibleLeafColumns);
-    expect(Math.abs((wide.tableBox?.width ?? 0) - 2072)).toBeLessThanOrEqual(1);
+    expect(Math.abs((wide.tableBox?.width ?? 0) - 2032)).toBeLessThanOrEqual(1);
     expect(wide.tableBox?.width).toBeLessThanOrEqual(
       wide.dimensions.clientWidth + 1,
     );
@@ -2537,11 +2537,14 @@ test.describe("application smoke", () => {
         "Age",
         "Nationality",
         "Height",
+        "Position",
         "CA",
         "PA",
         "Agility",
         "Acceleration",
         "Value",
+        "Wage",
+        "Contract year",
       ]);
 
     await page.reload();
@@ -2566,11 +2569,14 @@ test.describe("application smoke", () => {
         "Age",
         "Nationality",
         "Height",
+        "Position",
         "CA",
         "PA",
         "Agility",
         "Acceleration",
         "Value",
+        "Wage",
+        "Contract year",
       ]);
     await expect(
       search.getByRole("separator", { name: "Resize Acceleration column" }),

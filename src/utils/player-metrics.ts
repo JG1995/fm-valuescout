@@ -308,7 +308,7 @@ const PLAYER_METRIC_DEFINITIONS: readonly PlayerMetricDefinition[] = [
     category: "identity",
     kind: "integer",
     align: "right",
-    defaultWidth: 144,
+    defaultWidth: 72,
     operators: INTEGER_OPERATORS,
   },
   {
@@ -373,6 +373,8 @@ const PLAYER_METRIC_DEFINITIONS: readonly PlayerMetricDefinition[] = [
     label: "Contract year",
     category: "club-contract",
     kind: "integer",
+    // Wide enough for its own header, which a default column must not clip.
+    defaultWidth: 128,
     operators: INTEGER_OPERATORS,
   },
   {

@@ -82,7 +82,9 @@ export function Modal({
     shouldReturnFocusRef.current = true;
     const dialog = dialogRef.current;
     const focusables = dialog ? getFocusableElements(dialog) : [];
-    focusables[0]?.focus();
+    (
+      dialog?.querySelector<HTMLElement>("[data-autofocus]") ?? focusables[0]
+    )?.focus();
   }, [open, mounted, returnFocusTo]);
 
   useEffect(() => {

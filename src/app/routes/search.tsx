@@ -72,6 +72,7 @@ import {
   DEFAULT_SEARCH_SORT_FIELD,
   defaultDirForSortField,
   isSearchSortDir,
+  isSearchSortField,
 } from "@/features/search/types/search-sort";
 import {
   type MoneyballComparison,
@@ -592,33 +593,43 @@ function SearchPageContent() {
     nextCombine: FilterCombineMode,
     nextComparison?: MoneyballComparison,
     replacementColumnIds?: readonly string[],
+    sortColumnId?: string,
   ) => {
+    // A tactic slot's filters arrive with its Role Score as the sort.
+    const nextSort = isSearchSortField(sortColumnId) ? sortColumnId : undefined;
     // A tactic sort column the new layout drops cannot stay the sort.
     const dropsSort =
       replacementColumnIds !== undefined &&
       isTacticColumnId(sort) &&
       !replacementColumnIds.includes(sort);
-    void updateSearch({
-      filters: rules,
-      combine: nextCombine,
-      ...(nextComparison === undefined ? {} : { comparison: nextComparison }),
-      ...(dropsSort
-        ? {
-            sort: DEFAULT_SEARCH_SORT_FIELD,
-            dir: defaultDirForSortField(DEFAULT_SEARCH_SORT_FIELD),
-          }
-        : {}),
-    }).then(() => {
+    const sortField =
+      nextSort ?? (dropsSort ? DEFAULT_SEARCH_SORT_FIELD : undefined);
+    const applyColumns = () => {
       if (replacementColumnIds) {
         replaceLayout(TABLE_ID, replacementColumnIds);
       } else {
         addColumns(
           TABLE_ID,
-          rules.map((rule) => rule.field),
+          [...rules.map((rule) => rule.field), ...(nextSort ? [nextSort] : [])],
           SEARCH_TABLE_GROUPS,
         );
       }
-    });
+    };
+    const patch = {
+      filters: rules,
+      combine: nextCombine,
+      ...(nextComparison === undefined ? {} : { comparison: nextComparison }),
+      ...(sortField === undefined
+        ? {}
+        : { sort: sortField, dir: defaultDirForSortField(sortField) }),
+    };
+    if (nextSort) {
+      // The URL only keeps a tactic sort whose column is already shown.
+      applyColumns();
+      void updateSearch(patch);
+    } else {
+      void updateSearch(patch).then(applyColumns);
+    }
   };
   const shortlistControl =
     resultContext && shortlists.length > 0 ? (
@@ -750,7 +761,7 @@ function SearchPageContent() {
       tacticMessage =
         "No active save: configure a save before adding tactic columns";
     } else if (!resultContext) {
-      tacticMessage = "No snapshot loaded: use Load Data";
+      // The empty state below already names Load Data as the next step.
     } else if (isResultContextChanging || tacticState?.isPending) {
       tacticIsLoading = true;
     } else if (tacticState?.initialError) {
@@ -826,6 +837,8 @@ function SearchPageContent() {
           <Button
             variant="secondary"
             icon={RefreshCw}
+            loading={refreshStats.isPending}
+            loadingLabel="Refreshing…"
             disabled={
               !resultContext || refreshStats.isPending || isLoadDataRunning
             }
