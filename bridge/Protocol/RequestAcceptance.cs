@@ -179,6 +179,7 @@ public static class RequestAcceptance
             BridgeProtocol.OperationApplyStaffChanges => TryValidateStaffChanges(request, out rejectReason),
             BridgeProtocol.OperationReadStaffLimits => TryValidateStaffLimits(request, out rejectReason),
             BridgeProtocol.OperationApplyTraining => TryValidateTraining(request, out rejectReason),
+            BridgeProtocol.OperationCreatePlayerShortlist => TryValidateShortlist(request, out rejectReason),
             _ => RejectUnsupportedOperation(request.Operation, out rejectReason),
         };
     }
@@ -187,7 +188,11 @@ public static class RequestAcceptance
         request.ClubUid is not null
         || request.SquadMoves is not null
         || request.StaffChanges is not null
-        || request.TrainingChanges is not null;
+        || request.TrainingChanges is not null
+        || HasShortlistFields(request);
+
+    private static bool HasShortlistFields(BridgeRequest request) =>
+        request.ShortlistName is not null || request.ShortlistPlayerUids is not null;
 
     /// <summary>FM's position masks for in-possession training: GK, DR, DL, DC, WBR, WBL, DM, MR, ML, MC, AMR, AML, AMC, ST.</summary>
     private static readonly HashSet<int> TrainingPositions =
@@ -239,6 +244,12 @@ public static class RequestAcceptance
         if (request.TrainingChanges is not null)
         {
             rejectReason = "squad moves do not accept training changes";
+            return false;
+        }
+
+        if (HasShortlistFields(request))
+        {
+            rejectReason = "squad moves do not accept shortlist fields";
             return false;
         }
 
@@ -301,7 +312,8 @@ public static class RequestAcceptance
             || request.ExpectedDetermination is not null
             || request.SquadMoves is not null
             || request.StaffChanges is not null
-            || request.TrainingChanges is not null)
+            || request.TrainingChanges is not null
+            || HasShortlistFields(request))
         {
             rejectReason = "staff limits take only the club";
             return false;
@@ -351,6 +363,12 @@ public static class RequestAcceptance
         if (request.TrainingChanges is not null)
         {
             rejectReason = "staff changes do not accept training changes";
+            return false;
+        }
+
+        if (HasShortlistFields(request))
+        {
+            rejectReason = "staff changes do not accept shortlist fields";
             return false;
         }
 
@@ -436,7 +454,8 @@ public static class RequestAcceptance
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
             || request.SquadMoves is not null
-            || request.StaffChanges is not null)
+            || request.StaffChanges is not null
+            || HasShortlistFields(request))
         {
             rejectReason = "training changes take only the club and the players' training";
             return false;
@@ -482,6 +501,71 @@ public static class RequestAcceptance
                 rejectReason = "focus must be -1 or 5 through 32";
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateShortlist(BridgeRequest request, out string? rejectReason)
+    {
+        rejectReason = null;
+        if (!string.Equals(
+                request.PlayerDatabaseScope,
+                PlayerDatabaseScopes.Men,
+                StringComparison.Ordinal))
+        {
+            rejectReason = "playerDatabaseScope is supported only by full-dump";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.SourceRequestId))
+        {
+            rejectReason = "sourceRequestId is required for a shortlist";
+            return false;
+        }
+
+        if (request.ClubUid is not { } clubUid || clubUid == 0)
+        {
+            rejectReason = "clubUid is required for a shortlist";
+            return false;
+        }
+
+        if (request.PlayerUid is not null
+            || request.StaffUid is not null
+            || request.ExpectedCurrentAbility is not null
+            || request.ExpectedPotentialAbility is not null
+            || request.CurrentAbilityIncrement is not null
+            || request.ExpectedAmbition is not null
+            || request.ExpectedProfessionalism is not null
+            || request.ExpectedDetermination is not null
+            || request.SquadMoves is not null
+            || request.StaffChanges is not null
+            || request.TrainingChanges is not null)
+        {
+            rejectReason = "a shortlist takes only the club, the name, and the players";
+            return false;
+        }
+
+        // FM shows the name as given, so it must read as one line of text.
+        if (request.ShortlistName is not { Length: > 0 and <= BridgeProtocol.MaxShortlistNameLength } name
+            || name != name.Trim()
+            || name.Any(char.IsControl))
+        {
+            rejectReason =
+                $"shortlistName must be 1 through {BridgeProtocol.MaxShortlistNameLength} characters with no control characters or outer spaces";
+            return false;
+        }
+
+        if (request.ShortlistPlayerUids is not { Count: > 0 and <= BridgeProtocol.MaxShortlistPlayers } players)
+        {
+            rejectReason = $"shortlistPlayerUids must list 1 through {BridgeProtocol.MaxShortlistPlayers} players";
+            return false;
+        }
+
+        if (players.Contains(0u) || players.Distinct().Count() != players.Count)
+        {
+            rejectReason = "each shortlist player needs a distinct playerUid";
+            return false;
         }
 
         return true;
@@ -716,6 +800,8 @@ public static class RequestAcceptance
                     Focus = change.Focus,
                 })
                 .ToArray(),
+            ShortlistName = request.ShortlistName,
+            ShortlistPlayerUids = request.ShortlistPlayerUids?.ToArray(),
         };
 
     private static bool IsAbility(int? value) => value is >= 1 and <= 200;

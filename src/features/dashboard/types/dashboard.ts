@@ -117,6 +117,19 @@ export type DashboardSignings = {
   seasonStatsApplied: boolean;
 };
 
+/** What FM holds once the recommended signings were sent to a shortlist. */
+export type DashboardFmShortlist = {
+  /** The list's name in FM, which numbers a name it already has. */
+  name: string;
+  /** Players FM holds on the list. */
+  players: number;
+  /**
+   * Recommended signings that are not on it: past the most one list takes, or
+   * unknown to FM's live scan.
+   */
+  leftOut: number;
+};
+
 export type DashboardSigningsRequest = {
   mode: DashboardScoreMode;
   /** One of the save's shortlists, or null for the club's realistic signings. */

@@ -20,6 +20,7 @@ public static class BridgeProtocol
     public const string OperationApplyStaffChanges = "apply-staff-changes";
     public const string OperationReadStaffLimits = "read-staff-limits";
     public const string OperationApplyTraining = "apply-training";
+    public const string OperationCreatePlayerShortlist = "create-player-shortlist";
 
     /// <summary>Most players one squad-move request may move.</summary>
     public const int MaxSquadMoves = 100;
@@ -29,6 +30,12 @@ public static class BridgeProtocol
 
     /// <summary>Most players one training request may set training for: a whole club, all teams.</summary>
     public const int MaxTrainingChanges = 250;
+
+    /// <summary>Most players one shortlist request may add: the largest list a live spike filled in one action.</summary>
+    public const int MaxShortlistPlayers = 3000;
+
+    /// <summary>Longest shortlist name a request may ask for; FM's own dialog takes 100 characters.</summary>
+    public const int MaxShortlistNameLength = 60;
     public const string AppFolderName = "fm-valuescout";
     public const string BridgeFolderName = "fm-bridge";
     public const string StatusFileName = "status.json";

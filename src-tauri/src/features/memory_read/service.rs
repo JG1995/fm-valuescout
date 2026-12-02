@@ -22,6 +22,7 @@ pub const OPERATION_MOVE_SQUAD_PLAYERS: &str = "move-squad-players";
 pub const OPERATION_APPLY_STAFF_CHANGES: &str = "apply-staff-changes";
 pub const OPERATION_READ_STAFF_LIMITS: &str = "read-staff-limits";
 pub const OPERATION_APPLY_TRAINING: &str = "apply-training";
+pub const OPERATION_CREATE_PLAYER_SHORTLIST: &str = "create-player-shortlist";
 pub const PLAYER_DATABASE_SCOPE_MEN: &str = "men";
 
 static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -88,6 +89,10 @@ pub struct BridgeStatus {
     pub training_supported: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub training: Option<TrainingResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortlists_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortlist: Option<ShortlistResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1788,6 +1793,173 @@ pub fn wait_for_training_terminal(
     }
 }
 
+/// What FM made of a shortlist request, and what the list holds afterwards. It carries no player
+/// identity.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortlistResult {
+    /// `created`, `staff-shortlist`, `name-taken`, `not-confirmed`, or `no-players`.
+    pub outcome: String,
+    /// The list's name in FM, which numbers a name it already has; none when FM made no player
+    /// shortlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Requested players FM's live scan does not have.
+    #[serde(default)]
+    pub not_found: usize,
+    /// Requested players FM holds on the list afterwards.
+    #[serde(default)]
+    pub on_list: usize,
+    /// Whether a list the request made by mistake is still in FM.
+    #[serde(default)]
+    pub stray_list_left: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShortlistRequest<'a> {
+    protocol_version: u32,
+    request_id: String,
+    created_at_utc: String,
+    operation: &'static str,
+    player_database_scope: &'static str,
+    source_request_id: &'a str,
+    club_uid: u32,
+    shortlist_name: &'a str,
+    shortlist_player_uids: &'a [u32],
+}
+
+/// The most players one shortlist request may add, the largest list a live spike filled in one
+/// action; the bridge enforces the same bound.
+pub const MAX_SHORTLIST_PLAYERS: usize = 3000;
+
+/// The longest shortlist name the bridge takes.
+pub const MAX_SHORTLIST_NAME_LENGTH: usize = 60;
+
+/// Why a shortlist cannot be sent when the bridge's live scan does not offer it.
+pub const SHORTLIST_NEEDS_LOAD_DATA: &str =
+    "Load Data with FM open on this save before sending a shortlist to FM";
+
+/// Why a shortlist cannot be sent when the bridge plugin predates it.
+pub const SHORTLIST_NEEDS_PLUGIN_UPDATE: &str =
+    "Update the bridge plugin from Settings, restart FM and Load Data to send shortlists to FM";
+
+/// None when the bridge offers shortlists for its live scan; otherwise why not.
+pub fn shortlist_unavailable_reason(status: &BridgeStatus) -> Option<&'static str> {
+    match status.shortlists_supported {
+        Some(true) => None,
+        Some(false) => Some(SHORTLIST_NEEDS_LOAD_DATA),
+        None => Some(SHORTLIST_NEEDS_PLUGIN_UPDATE),
+    }
+}
+
+pub fn request_player_shortlist_from_local_app_data(
+    source_request_id: &str,
+    club_uid: u32,
+    name: &str,
+    player_uids: &[u32],
+    wait: DumpWaitConfig,
+) -> Result<ShortlistResult, PlayerBoostRequestError> {
+    let bridge_directory = resolve_bridge_directory().map_err(PlayerBoostRequestError::from)?;
+    request_player_shortlist(
+        &bridge_directory,
+        source_request_id,
+        club_uid,
+        name,
+        player_uids,
+        wait,
+    )
+}
+
+/// Asks the bridge to create a player shortlist in FM holding the players, and waits for what
+/// FM made of it. The managed club leads the bridge to the manager whose shortlist it is.
+pub fn request_player_shortlist(
+    bridge_directory: &Path,
+    source_request_id: &str,
+    club_uid: u32,
+    name: &str,
+    player_uids: &[u32],
+    wait: DumpWaitConfig,
+) -> Result<ShortlistResult, PlayerBoostRequestError> {
+    if source_request_id.trim().is_empty() || club_uid == 0 {
+        return Err(PlayerBoostRequestError::WriteFailed(
+            "a shortlist needs the live scan and the managed club".to_string(),
+        ));
+    }
+    if name.is_empty() || name.chars().count() > MAX_SHORTLIST_NAME_LENGTH {
+        return Err(PlayerBoostRequestError::WriteFailed(format!(
+            "a shortlist name must be 1 through {MAX_SHORTLIST_NAME_LENGTH} characters"
+        )));
+    }
+    if player_uids.is_empty() || player_uids.len() > MAX_SHORTLIST_PLAYERS {
+        return Err(PlayerBoostRequestError::WriteFailed(format!(
+            "a shortlist must list 1 through {MAX_SHORTLIST_PLAYERS} players"
+        )));
+    }
+    let _bridge_request_guard = acquire_bridge_request_guard(bridge_directory)
+        .map_err(PlayerBoostRequestError::Unavailable)?;
+    let status = read_bridge_status(bridge_directory).map_err(PlayerBoostRequestError::from)?;
+    if let Some(reason) = shortlist_unavailable_reason(&status) {
+        return Err(PlayerBoostRequestError::Unavailable(reason.to_string()));
+    }
+
+    let request_id = new_request_id();
+    let request = ShortlistRequest {
+        protocol_version: PROTOCOL_VERSION,
+        request_id: request_id.clone(),
+        created_at_utc: utc_now_rfc3339(),
+        operation: OPERATION_CREATE_PLAYER_SHORTLIST,
+        player_database_scope: PLAYER_DATABASE_SCOPE_MEN,
+        source_request_id,
+        club_uid,
+        shortlist_name: name,
+        shortlist_player_uids: player_uids,
+    };
+    write_bridge_request(bridge_directory, &request)?;
+    wait_for_shortlist_terminal(bridge_directory, &request_id, wait)
+}
+
+pub fn wait_for_shortlist_terminal(
+    bridge_directory: &Path,
+    request_id: &str,
+    wait: DumpWaitConfig,
+) -> Result<ShortlistResult, PlayerBoostRequestError> {
+    let deadline = Instant::now() + wait.timeout;
+    loop {
+        match read_bridge_status(bridge_directory) {
+            Ok(status)
+                if status.request_id.as_deref() == Some(request_id)
+                    && is_terminal_state(&status.state) =>
+            {
+                if status.state == "failed" {
+                    return Err(PlayerBoostRequestError::Failed(
+                        status.error.unwrap_or_else(|| {
+                            "the shortlist failed without a bridge error".to_string()
+                        }),
+                    ));
+                }
+                return status.shortlist.ok_or_else(|| {
+                    PlayerBoostRequestError::Corrupt(
+                        "the bridge finished the shortlist without its outcome".to_string(),
+                    )
+                });
+            }
+            Ok(_) => {}
+            Err(BridgeStatusError::Missing(_)) => {}
+            Err(error) => return Err(error.into()),
+        }
+
+        if Instant::now() >= deadline {
+            return Err(PlayerBoostRequestError::Timeout(
+                "timed out waiting for FM to make the shortlist; check your shortlists in FM"
+                    .to_string(),
+            ));
+        }
+
+        thread::sleep(wait.poll_interval);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2302,6 +2474,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         };
         write_status(bridge_dir, &status);
     }
@@ -2414,6 +2588,145 @@ mod tests {
         );
     }
 
+    fn write_shortlist_status_fixture(
+        bridge_dir: &Path,
+        state: &str,
+        request_id: &str,
+        supported: Option<bool>,
+        shortlist: Option<ShortlistResult>,
+        error: Option<&str>,
+    ) {
+        let status = BridgeStatus {
+            protocol_version: PROTOCOL_VERSION,
+            plugin_version: "0.42.0".to_string(),
+            state: state.to_string(),
+            updated_at_utc: "2026-12-01T12:00:00.000Z".to_string(),
+            game_plugin_module_present: true,
+            game_assembly_module_present: true,
+            request_id: Some(request_id.to_string()),
+            players_found: None,
+            error: error.map(str::to_string),
+            player_boosts_supported: Some(true),
+            player_boost: None,
+            staff_boosts_supported: None,
+            staff_boost: None,
+            squad_moves_supported: Some(true),
+            squad_moves: None,
+            staff_changes_supported: None,
+            staff_changes: None,
+            staff_limits_supported: None,
+            staff_limits: None,
+            training_supported: Some(true),
+            training: None,
+            shortlists_supported: supported,
+            shortlist,
+        };
+        write_status(bridge_dir, &status);
+    }
+
+    #[test]
+    fn a_shortlist_names_the_missing_step_before_writing_a_request() {
+        for (supported, reason) in [
+            (Some(false), SHORTLIST_NEEDS_LOAD_DATA),
+            (None, SHORTLIST_NEEDS_PLUGIN_UPDATE),
+        ] {
+            let temp_dir = tempfile::tempdir().expect("temp dir");
+            write_shortlist_status_fixture(
+                temp_dir.path(),
+                "ready",
+                "scan-1",
+                supported,
+                None,
+                None,
+            );
+
+            let error = request_player_shortlist(
+                temp_dir.path(),
+                "scan-1",
+                439,
+                "ValueScout 13 Jul 2027",
+                &[77],
+                QUICK_WAIT,
+            )
+            .expect_err("a bridge without shortlists must be rejected");
+
+            assert_eq!(
+                error,
+                PlayerBoostRequestError::Unavailable(reason.to_string())
+            );
+            assert!(!request_path(temp_dir.path()).exists());
+        }
+    }
+
+    #[test]
+    fn a_shortlist_request_names_the_club_the_list_and_the_players() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        write_bridge_request(
+            temp_dir.path(),
+            &ShortlistRequest {
+                protocol_version: PROTOCOL_VERSION,
+                request_id: "shortlist-1".to_string(),
+                created_at_utc: "2026-12-01T12:00:00.000Z".to_string(),
+                operation: OPERATION_CREATE_PLAYER_SHORTLIST,
+                player_database_scope: PLAYER_DATABASE_SCOPE_MEN,
+                source_request_id: "scan-1",
+                club_uid: 439,
+                shortlist_name: "ValueScout 13 Jul 2027",
+                shortlist_player_uids: &[77, 78],
+            },
+        )
+        .expect("write shortlist request");
+
+        let value: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(request_path(temp_dir.path())).expect("read request"),
+        )
+        .expect("parse request");
+        assert_eq!(value["operation"], "create-player-shortlist");
+        assert_eq!(value["sourceRequestId"], "scan-1");
+        assert_eq!(value["clubUid"], 439);
+        assert_eq!(value["shortlistName"], "ValueScout 13 Jul 2027");
+        assert_eq!(value["shortlistPlayerUids"], serde_json::json!([77, 78]));
+    }
+
+    #[test]
+    fn a_shortlist_wait_returns_what_fm_made_or_the_bridges_error() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let created = ShortlistResult {
+            outcome: "created".to_string(),
+            name: Some("ValueScout 13 Jul 2027 (2)".to_string()),
+            not_found: 1,
+            on_list: 412,
+            stray_list_left: false,
+        };
+        write_shortlist_status_fixture(
+            temp_dir.path(),
+            "ready",
+            "shortlist-1",
+            Some(true),
+            Some(created.clone()),
+            None,
+        );
+        assert_eq!(
+            wait_for_shortlist_terminal(temp_dir.path(), "shortlist-1", QUICK_WAIT),
+            Ok(created)
+        );
+
+        write_shortlist_status_fixture(
+            temp_dir.path(),
+            "failed",
+            "shortlist-2",
+            Some(true),
+            None,
+            Some("FM did not answer the shortlist read; check your shortlists in FM"),
+        );
+        assert_eq!(
+            wait_for_shortlist_terminal(temp_dir.path(), "shortlist-2", QUICK_WAIT),
+            Err(PlayerBoostRequestError::Failed(
+                "FM did not answer the shortlist read; check your shortlists in FM".to_string()
+            ))
+        );
+    }
+
     fn write_training_status_fixture(
         bridge_dir: &Path,
         state: &str,
@@ -2444,6 +2757,8 @@ mod tests {
             staff_limits: None,
             training_supported: supported,
             training,
+            shortlists_supported: None,
+            shortlist: None,
         };
         write_status(bridge_dir, &status);
     }
@@ -2600,6 +2915,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         };
         write_status(bridge_dir, &status);
     }
@@ -3217,6 +3534,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         }
     }
 
@@ -3250,6 +3569,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         };
         write_status(bridge_dir, &status);
     }
@@ -3284,6 +3605,8 @@ mod tests {
             staff_limits: None,
             training_supported: None,
             training: None,
+            shortlists_supported: None,
+            shortlist: None,
         };
         write_status(bridge_dir, &status);
     }

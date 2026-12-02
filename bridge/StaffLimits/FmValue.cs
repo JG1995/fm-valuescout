@@ -2,8 +2,8 @@ namespace FmDataBridge.StaffLimits;
 
 /// <summary>
 /// A managed copy of one of FM's typed values. FM recycles its values once an update has been
-/// handled, so the channel hook copies what it needs while FM still owns the value. Values the
-/// staff-limit read does not use, such as references, are left out.
+/// handled, so the channel hook copies what it needs while FM still owns the value. Values no
+/// read uses, such as booleans, are left out.
 /// </summary>
 internal abstract record FmValue;
 
@@ -20,3 +20,6 @@ internal sealed record FmRecord(IReadOnlyDictionary<uint, FmValue> Items) : FmVa
 }
 
 internal sealed record FmList(IReadOnlyList<FmValue> Items) : FmValue;
+
+/// <summary>FM's reference to a database record: the table in the top byte and the index below.</summary>
+internal sealed record FmReference(int DatabaseReference) : FmValue;

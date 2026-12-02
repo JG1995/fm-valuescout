@@ -145,7 +145,8 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
         Work work,
         IReadOnlyList<(int Index, uint Property)> targets,
         Func<int, object> reference,
-        TimeSpan gap)
+        TimeSpan gap,
+        int maxItems = LimitTypes.DefaultMaxItems)
     {
         var types = _types!;
         var staff = _staffTypes!;
@@ -162,9 +163,9 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
                 property));
         }
 
-        var read = new ChannelRead(channels.ToDictionary(
-            channel => channel.RawKey,
-            channel => (channel.Index, channel.Property)));
+        var read = new ChannelRead(
+            channels.ToDictionary(channel => channel.RawKey, channel => (channel.Index, channel.Property)),
+            maxItems);
         var opened = false;
 
         void Release(object subsystem)
@@ -227,8 +228,14 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
         private readonly Stopwatch _sinceOpen = new();
         private readonly Stopwatch _sinceUpdate = new();
 
-        public ChannelRead(IReadOnlyDictionary<ulong, (int Index, uint Property)> channels) =>
+        public ChannelRead(IReadOnlyDictionary<ulong, (int Index, uint Property)> channels, int maxItems)
+        {
             _channels = channels;
+            MaxItems = maxItems;
+        }
+
+        /// <summary>The most items copied from one of FM's lists or records.</summary>
+        public int MaxItems { get; }
 
         public bool Expects(ulong key) => _channels.ContainsKey(key);
 
@@ -282,7 +289,9 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
     {
         // Group record, job list, job record: deeper values, such as the holders' references, are skipped.
         private const int MaxDepth = 3;
-        private const int MaxItems = 256;
+
+        /// <summary>Enough for a staff group or a player's training; a shortlist read asks for more.</summary>
+        public const int DefaultMaxItems = 256;
         private const string StringType = "System.String";
         private const string NumberType = "SI.Core.DynamicNumber";
 
@@ -299,6 +308,7 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
         private MethodInfo _asString = null!;
         private MethodInfo _castRecord = null!;
         private MethodInfo _castList = null!;
+        private MethodInfo _castReference = null!;
         private MethodInfo _unboxNumber = null!;
         private MethodInfo _recordEnumerator = null!;
         private MethodInfo _moveNext = null!;
@@ -373,6 +383,7 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
                 _asString = FmTypes.Member(typedValue.GetMethod("AsString", Instance, null, Type.EmptyTypes, null), "TypedValue.AsString"),
                 _castRecord = tryCast.MakeGenericMethod(record),
                 _castList = tryCast.MakeGenericMethod(list),
+                _castReference = tryCast.MakeGenericMethod(reference),
                 _unboxNumber = unbox.MakeGenericMethod(number),
                 _recordEnumerator = enumerator,
                 _moveNext = FmTypes.Member(enumerator.ReturnType.GetMethod("MoveNext", Instance), "Record enumerator MoveNext"),
@@ -390,11 +401,13 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
         public object NewTeamReference(FmTypes types, IEnumerable<(uint Id, int Value)> pairs) =>
             _teamReference.Invoke(new[] { types.NewPairList(pairs) });
 
-        public bool TryReadGuid(object reference, out int guid)
+        public bool TryReadGuid(object reference, out int guid) => TryReadPair(reference, GuidKey, out guid);
+
+        private bool TryReadPair(object reference, uint key, out int value)
         {
-            var arguments = new object[] { GuidKey, 0 };
+            var arguments = new object[] { key, 0 };
             var found = (bool)_referenceTryGetValue.Invoke(reference, arguments)!;
-            guid = (int)arguments[1];
+            value = (int)arguments[1];
             return found;
         }
 
@@ -414,7 +427,7 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
                 var key = ReadKey(keyData, i);
                 if (read.Expects(key))
                 {
-                    read.Receive(key, CopyValue(_listItem.Invoke(values, new object[] { i }), 0));
+                    read.Receive(key, CopyValue(_listItem.Invoke(values, new object[] { i }), 0, read.MaxItems));
                 }
             }
         }
@@ -440,7 +453,7 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
 
         private static unsafe ulong ReadKey(IntPtr data, int index) => *((ulong*)data + index);
 
-        private FmValue? CopyValue(object? typedValue, int depth)
+        private FmValue? CopyValue(object? typedValue, int depth, int maxItems)
         {
             if (typedValue is null || depth > MaxDepth || (bool)_isNull.Invoke(typedValue, null)!)
             {
@@ -472,10 +485,19 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
 
             if (_castRecord.Invoke(boxed, null) is { } record)
             {
-                return CopyRecord(record, depth);
+                return CopyRecord(record, depth, maxItems);
             }
 
-            return _castList.Invoke(boxed, null) is { } list ? CopyList(list, depth) : null;
+            if (_castList.Invoke(boxed, null) is { } list)
+            {
+                return CopyList(list, depth, maxItems);
+            }
+
+            // A database record, such as a person on a list: only its table and index are kept.
+            return _castReference.Invoke(boxed, null) is { } reference
+                && TryReadPair(reference, DrefKey, out var databaseReference)
+                    ? new FmReference(databaseReference)
+                    : null;
         }
 
         private FmNumber? ReadNumber(object boxed)
@@ -499,14 +521,14 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
             }
         }
 
-        private FmRecord CopyRecord(object record, int depth)
+        private FmRecord CopyRecord(object record, int depth, int maxItems)
         {
             var items = new Dictionary<uint, FmValue>();
             var enumerator = _recordEnumerator.Invoke(record, null)!;
-            for (var seen = 0; seen < MaxItems && (bool)_moveNext.Invoke(enumerator, null)!; seen++)
+            for (var seen = 0; seen < maxItems && (bool)_moveNext.Invoke(enumerator, null)!; seen++)
             {
                 var entry = _current.Invoke(enumerator, null)!;
-                if (CopyValue(_entryValue.Invoke(entry, null), depth + 1) is { } value)
+                if (CopyValue(_entryValue.Invoke(entry, null), depth + 1, maxItems) is { } value)
                 {
                     items[(uint)_entryKey.Invoke(entry, null)!] = value;
                 }
@@ -515,13 +537,13 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
             return new FmRecord(items);
         }
 
-        private FmList CopyList(object list, int depth)
+        private FmList CopyList(object list, int depth, int maxItems)
         {
             var items = new List<FmValue>();
-            var count = Math.Min((int)_listCount.Invoke(list, null)!, MaxItems);
+            var count = Math.Min((int)_listCount.Invoke(list, null)!, maxItems);
             for (var i = 0; i < count; i++)
             {
-                if (CopyValue(_listItem.Invoke(list, new object[] { i }), depth + 1) is { } value)
+                if (CopyValue(_listItem.Invoke(list, new object[] { i }), depth + 1, maxItems) is { } value)
                 {
                     items.Add(value);
                 }

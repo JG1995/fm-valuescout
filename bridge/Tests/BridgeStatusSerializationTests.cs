@@ -225,6 +225,14 @@ public sealed class BridgeStatusSerializationTests
                             },
                         },
                     },
+                    ShortlistsSupported = true,
+                    Shortlist = new ShortlistResult
+                    {
+                        Outcome = ShortlistResult.Created,
+                        Name = "ValueScout 13 Jul 2027 (2)",
+                        NotFound = 1,
+                        OnList = 412,
+                    },
                     Error = "Could not create C:\\Users\\player\\AppData\\Local\\fm-valuescout\\fm-bridge\\dump.json",
                 });
 
@@ -253,6 +261,10 @@ public sealed class BridgeStatusSerializationTests
             Assert.Equal(
                 (TrainingOutcome.Applied, (int?)1024, (ulong?)144115188075855872, (int?)-14, (int?)-1, "Midfield Playmaker"),
                 (training.Outcome, training.IpPosition, training.IpRole, training.OopRole, training.Focus, training.IpRoleName));
+            Assert.True(status.ShortlistsSupported);
+            Assert.Equal(
+                (ShortlistResult.Created, "ValueScout 13 Jul 2027 (2)", 1, 412, false),
+                (status.Shortlist!.Outcome, status.Shortlist.Name, status.Shortlist.NotFound, status.Shortlist.OnList, status.Shortlist.StrayListLeft));
         }
         finally
         {

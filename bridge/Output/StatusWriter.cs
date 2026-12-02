@@ -76,6 +76,8 @@ public static class StatusWriter
             StaffLimits = status.StaffLimits,
             TrainingSupported = status.TrainingSupported,
             Training = status.Training,
+            ShortlistsSupported = status.ShortlistsSupported,
+            Shortlist = status.Shortlist,
         };
     }
 

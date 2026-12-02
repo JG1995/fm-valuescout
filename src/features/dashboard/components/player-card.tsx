@@ -92,15 +92,21 @@ export function CardSlotLine({
   aside?: string;
 }) {
   return (
-    <p className="flex min-w-0 items-baseline gap-2" title={title}>
-      <span className="shrink-0 text-body-sm font-semibold text-on-surface">
-        {placement}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-[11px] leading-4 text-on-surface-variant">
-        {context}
+    <p className="flex min-w-0 items-baseline gap-2">
+      {/* Above the panel's expand hit area, so hovering shows the definition. */}
+      <span
+        className="relative z-10 flex min-w-0 items-baseline gap-2"
+        title={title}
+      >
+        <span className="shrink-0 text-body-sm font-semibold text-on-surface">
+          {placement}
+        </span>
+        <span className="min-w-0 truncate text-[11px] leading-4 text-on-surface-variant">
+          {context}
+        </span>
       </span>
       {aside ? (
-        <span className="shrink-0 text-[11px] leading-4 text-on-surface-variant">
+        <span className="ml-auto shrink-0 text-[11px] leading-4 text-on-surface-variant">
           {aside}
         </span>
       ) : null}

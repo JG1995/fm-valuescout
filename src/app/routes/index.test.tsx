@@ -17,8 +17,10 @@ import type {
 import { routeTree } from "@/routeTree.gen";
 import { useMoneyballPreferences } from "@/stores/use-moneyball-preferences";
 import {
+  getDashboardFmShortlistIpcRequests,
   getDashboardSigningsIpcRequests,
   setDashboardExpiringContractsIpcMock,
+  setDashboardFmShortlistIpcMock,
   setDashboardProspectsIpcMock,
   setDashboardSigningsIpcMock,
   setDashboardSigningsIpcMockError,
@@ -275,9 +277,7 @@ describe("Dashboard", () => {
     await waitFor(() =>
       expect(signingNames()).toEqual(["Better Left Back", "Better Keeper"]),
     );
-    expect(
-      screen.getByText(/^2 realistic signings would improve your XI/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^2 would improve your XI/)).toBeInTheDocument();
     const [best] = signingCards();
     expect(best).toHaveTextContent("Other FC · 24 years");
     expect(best).toHaveTextContent("€12.5M");
@@ -419,9 +419,7 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: /Home Keeper/ }));
 
     await waitFor(() => expect(signingCards()).toHaveLength(1));
-    expect(
-      screen.getByText(/^1 realistic signing would improve GK/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^1 would improve GK/)).toBeInTheDocument();
     expect(getDashboardSigningsIpcRequests().at(-1)).toEqual({
       mode: "general",
       shortlistId: null,
@@ -443,8 +441,79 @@ describe("Dashboard", () => {
       seasonStats: true,
     });
     expect(
-      screen.getByText(/^1 of 6 shortlisted players would improve your XI/),
+      screen.getByText(/^1 of 6 would improve your XI/),
     ).toBeInTheDocument();
+  });
+
+  it("sends the whole ranking of the current request to an FM shortlist", async () => {
+    const user = userEvent.setup();
+    await seedManagedClub();
+    setDashboardFmShortlistIpcMock({
+      name: "ValueScout 13 Jul 2027",
+      players: 2,
+      leftOut: 0,
+    });
+    renderDashboard();
+    await waitFor(() => expect(signingCards()).toHaveLength(2));
+
+    await user.click(screen.getByRole("button", { name: /Home Keeper/ }));
+    await waitFor(() => expect(signingCards()).toHaveLength(1));
+    await user.click(
+      screen.getByRole("button", { name: "Send all to an FM shortlist" }),
+    );
+
+    // A complete list is announced, not shown: the button's tick says it.
+    const announced = await screen.findByText(
+      "2 players on ValueScout 13 Jul 2027 in FM",
+    );
+    expect(announced).toHaveClass("sr-only");
+    expect(getDashboardFmShortlistIpcRequests()).toEqual([
+      {
+        mode: "general",
+        shortlistId: null,
+        laneId: "goalkeeper",
+        seasonStats: true,
+      },
+    ]);
+
+    // The result was for the goalkeeper slot only.
+    await user.click(screen.getByRole("button", { name: "Show all slots" }));
+    await waitFor(() => expect(signingCards()).toHaveLength(2));
+    expect(
+      screen.queryByText("2 players on ValueScout 13 Jul 2027 in FM"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows why FM did not take the shortlist, and a list that came up short", async () => {
+    const user = userEvent.setup();
+    await seedManagedClub();
+    setDashboardFmShortlistIpcMock(
+      new Error(
+        "FM made a staff shortlist, because its staff shortlists were on screen last. Open Scouting > Shortlist in FM, then send again.",
+      ),
+    );
+    renderDashboard();
+    await waitFor(() => expect(signingCards()).toHaveLength(2));
+    const send = screen.getByRole("button", {
+      name: "Send all to an FM shortlist",
+    });
+
+    await user.click(send);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Open Scouting > Shortlist in FM, then send again.",
+    );
+
+    setDashboardFmShortlistIpcMock({
+      name: "ValueScout 13 Jul 2027",
+      players: 1,
+      leftOut: 1,
+    });
+    await user.click(send);
+    const short = await screen.findByText(
+      "1 player on ValueScout 13 Jul 2027 in FM · 1 left out",
+    );
+    expect(short).not.toHaveClass("sr-only");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows each slot's recruitment filters and links to edit them", async () => {
@@ -478,7 +547,7 @@ describe("Dashboard", () => {
 
     expect(
       screen.getByText(
-        /^Recruitment filters on 2 slots · 1 realistic signing filtered out ·/,
+        /^2 would improve your XI · Filters on 2 slots · 1 filtered out/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
@@ -494,7 +563,7 @@ describe("Dashboard", () => {
     await waitFor(() => expect(signingCards()).toHaveLength(1));
     expect(
       screen.getByText(
-        /^Filters: Height ≥ 190 · 3 realistic signings filtered out ·/,
+        /^1 would improve GK · Filters: Height ≥ 190 · 3 filtered out/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
@@ -540,7 +609,7 @@ describe("Dashboard", () => {
     );
     expect(
       screen.getByText(
-        "3 realistic signings filtered out, 2 of them under 450 minutes",
+        "1 would improve your XI · 3 filtered out, 2 under 450 minutes",
       ),
     ).toBeInTheDocument();
 

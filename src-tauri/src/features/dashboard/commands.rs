@@ -1,13 +1,19 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::State;
 
 use crate::blocking;
 use crate::db::result_cache::ResultCache;
 use crate::db::Db;
+use crate::features::managed_club::service::capture_fm_action_context;
+use crate::features::memory_read::service::{self as bridge, DumpWaitConfig};
 use crate::features::moneyball::comparison::{ComparisonGroupsCache, GroupsSource};
 use crate::features::planner::commands::RecruitmentFilterDto;
+use crate::features::player::boost_gate;
 use crate::features::snapshot::service::active_save_id;
 
+use super::fm_shortlist::{self, FmShortlistReport};
 use super::signings::{
     self, IncumbentSource, LineupPlayer, LineupSlot, OtherLane, Recommendation, ScoreBasis,
     ScoreMode, ScoredSignings, Signings, SigningsRequest,
@@ -244,26 +250,127 @@ fn read_dashboard_signings(
     lane_id: Option<&str>,
     season_stats: bool,
 ) -> Result<Option<DashboardSigningsDto>, String> {
-    let mode = ScoreMode::parse(mode)?;
-    // Moneyball mode applies season stats whatever the request says.
-    let season_stats = season_stats || mode == ScoreMode::Moneyball;
-    let key = format!("{mode:?}|{shortlist_id:?}|{season_stats}");
-    let request = SigningsRequest {
-        mode,
-        shortlist_id,
-        lane_id,
-        season_stats,
-    };
-    let scored = cache.0.get_or_compute(&key, db.generation(), || {
-        let conn = db.read()?;
-        let groups = GroupsSource::Cached(groups, conn.generation());
-        let scored = signings::score_signings(&conn, &groups, active_save_id(&conn)?, request)?;
-        Ok::<_, String>((conn.generation(), scored))
-    })?;
+    let request = signings_request(mode, shortlist_id, lane_id, season_stats)?;
+    let scored = scored_signings(db, groups, cache, request)?;
     (*scored)
         .as_ref()
         .map(|scored| scored.answer(request.lane_id).map(Into::into))
         .transpose()
+}
+
+fn signings_request<'a>(
+    mode: &str,
+    shortlist_id: Option<i64>,
+    lane_id: Option<&'a str>,
+    season_stats: bool,
+) -> Result<SigningsRequest<'a>, String> {
+    let mode = ScoreMode::parse(mode)?;
+    Ok(SigningsRequest {
+        mode,
+        shortlist_id,
+        lane_id,
+        // Moneyball mode applies season stats whatever the request says.
+        season_stats: season_stats || mode == ScoreMode::Moneyball,
+    })
+}
+
+/// The active save's candidates scored against its starting XI, from the cache when the data
+/// has not changed since they were scored. The slot of the request only narrows an answer, so
+/// one scoring serves every slot.
+fn scored_signings(
+    db: &Db,
+    groups: &ComparisonGroupsCache,
+    cache: &SigningsCache,
+    request: SigningsRequest<'_>,
+) -> Result<Arc<Option<ScoredSignings>>, String> {
+    let key = format!(
+        "{:?}|{:?}|{}",
+        request.mode, request.shortlist_id, request.season_stats
+    );
+    cache.0.get_or_compute(&key, db.generation(), || {
+        let conn = db.read()?;
+        let groups = GroupsSource::Cached(groups, conn.generation());
+        let scored = signings::score_signings(&conn, &groups, active_save_id(&conn)?, request)?;
+        Ok::<_, String>((conn.generation(), scored))
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FmShortlistDto {
+    /// The list's name in FM.
+    pub name: String,
+    /// Players FM holds on the list.
+    pub players: usize,
+    /// Recommended signings that are not on it.
+    pub left_out: usize,
+}
+
+impl From<FmShortlistReport> for FmShortlistDto {
+    fn from(value: FmShortlistReport) -> Self {
+        Self {
+            name: value.name,
+            players: value.players,
+            left_out: value.left_out,
+        }
+    }
+}
+
+/// The bridge reads FM's answer about five times, each within a few seconds, and once more for
+/// each name FM already has.
+const SHORTLIST_WAIT: DumpWaitConfig = DumpWaitConfig {
+    timeout: std::time::Duration::from_secs(120),
+    poll_interval: std::time::Duration::from_millis(200),
+};
+
+/// Creates a player shortlist in FM holding every recommended signing of the request: the
+/// whole ranking, not only the top of it that `get_dashboard_signings` returns.
+#[tauri::command]
+pub async fn send_dashboard_signings_to_fm(
+    mode: String,
+    shortlist_id: Option<i64>,
+    lane_id: Option<String>,
+    season_stats: bool,
+    db: State<'_, Db>,
+    groups: State<'_, ComparisonGroupsCache>,
+    cache: State<'_, SigningsCache>,
+) -> Result<FmShortlistDto, String> {
+    let db = db.inner().clone();
+    let groups = groups.inner().clone();
+    let cache = cache.inner().clone();
+    blocking::run(move || {
+        // The gate keeps Load Data and save switches out until FM has answered.
+        let _guard = boost_gate::acquire_boost_gate()?;
+        let request = signings_request(&mode, shortlist_id, lane_id.as_deref(), season_stats)?;
+        let scored = scored_signings(&db, &groups, &cache, request)?;
+        let recommended = (*scored)
+            .as_ref()
+            .ok_or("Use Load Data to read your club's squad first")?
+            .recommended_uids(request.lane_id)?;
+        let (context, name) = {
+            let conn = db.read()?;
+            let context = capture_fm_action_context(&conn, bridge::SHORTLIST_NEEDS_LOAD_DATA)?;
+            let name = fm_shortlist::list_name(&conn, context.snapshot_id)?;
+            (context, name)
+        };
+        fm_shortlist::send_to_fm(
+            &context,
+            &name,
+            &recommended,
+            |source, club, name, players| {
+                bridge::request_player_shortlist_from_local_app_data(
+                    source,
+                    club,
+                    name,
+                    players,
+                    SHORTLIST_WAIT,
+                )
+                .map_err(|error| error.to_string())
+            },
+        )
+        .map(Into::into)
+    })
+    .await
 }
 
 #[derive(Debug, Serialize)]
