@@ -550,9 +550,10 @@ describe("Dashboard", () => {
         /^2 would improve your XI · Filters on 2 slots · 1 filtered out/,
       ),
     ).toBeInTheDocument();
+    // No slot is selected, so the link opens the first slot that has filters.
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
       "href",
-      "/my-club?view=tactic",
+      "/my-club?view=tactic&slot=goalkeeper",
     );
 
     await user.click(

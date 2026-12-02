@@ -131,9 +131,19 @@ export function StartingXiList({
                     Gap
                   </StatusChip>
                 ) : slot.incumbent.score === weakest ? (
-                  <StatusChip tone="neutral" icon={TrendingDown}>
-                    Weakest
-                  </StatusChip>
+                  // An icon alone: the word took the room the player's name
+                  // needs. A native title, as for the pin above.
+                  <span
+                    title="Weakest in the XI"
+                    className="inline-flex size-5 items-center justify-center rounded-full border border-outline-variant bg-surface-container-high text-on-surface-variant"
+                  >
+                    <TrendingDown
+                      aria-hidden="true"
+                      size={12}
+                      strokeWidth={1.5}
+                    />
+                    <span className="sr-only">Weakest</span>
+                  </span>
                 ) : null}
                 <span className="w-7 text-right">
                   <Score

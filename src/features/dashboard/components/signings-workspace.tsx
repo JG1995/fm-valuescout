@@ -29,7 +29,7 @@ import type {
   DashboardSignings,
   DashboardSigningsRequest,
 } from "../types/dashboard";
-import { slotLabel } from "../utils/slot-label";
+import { orderedSlots, slotLabel } from "../utils/slot-label";
 import { CardGrid } from "./card-grid";
 import {
   cardPanelSummaryClass,
@@ -149,6 +149,13 @@ function SigningsStatus({
   const filters = selectedSlot
     ? selectedSlot.recruitmentFilters
     : signings.slots.flatMap((slot) => slot.recruitmentFilters);
+  // With no slot selected the link still opens on filters: the first slot,
+  // in the XI's order, that has any.
+  const filteredSlot =
+    selectedSlot ??
+    orderedSlots(signings.slots).find(
+      (slot) => slot.recruitmentFilters.length > 0,
+    );
   return (
     <p className={cardPanelSummaryClass} role="status">
       {[
@@ -168,8 +175,8 @@ function SigningsStatus({
             <Link
               to="/my-club"
               search={
-                selectedSlot
-                  ? { view: "tactic", slot: selectedSlot.laneId }
+                filteredSlot
+                  ? { view: "tactic", slot: filteredSlot.laneId }
                   : { view: "tactic" }
               }
               className={cn(aboveExpandClass, textLinkClass)}

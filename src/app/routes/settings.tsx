@@ -136,6 +136,55 @@ function SettingsPage() {
     <div className="space-y-gutter">
       <h1 className="text-headline-md text-on-surface">Settings</h1>
 
+      <section aria-labelledby="save-data-heading" className="space-y-4">
+        <h2 className="text-headline-sm text-on-surface" id="save-data-heading">
+          Save data
+        </h2>
+        <Suspense fallback={<SectionFallback label="Loading save data…" />}>
+          <SnapshotPanelsWithErrorBoundary
+            onBeforeContextChange={() => clearPlayerResultContext(queryClient)}
+            onCurrentContextChanged={invalidateCurrentContext}
+          />
+        </Suspense>
+      </section>
+
+      <section aria-labelledby="bridge-heading" className="space-y-4">
+        <h2 className="text-headline-sm text-on-surface" id="bridge-heading">
+          Bridge
+        </h2>
+        <Suspense
+          fallback={
+            <LoadingRegion
+              label="Loading bridge status…"
+              className="space-y-gutter"
+            >
+              <StatusPanelSkeleton header="title" buttons />
+              <StatusPanelSkeleton header="action" />
+            </LoadingRegion>
+          }
+        >
+          <BridgeStatusPanelWithErrorBoundary />
+        </Suspense>
+      </section>
+
+      <section
+        aria-labelledby="graphics-heading"
+        className="w-full max-w-2xl space-y-4"
+      >
+        <h2 className="text-headline-sm text-on-surface" id="graphics-heading">
+          Graphics
+        </h2>
+        <Suspense
+          fallback={
+            <LoadingRegion label="Loading graphics status…">
+              <StatusPanelSkeleton buttons />
+            </LoadingRegion>
+          }
+        >
+          <GraphicsSettingsSectionWithErrorBoundary />
+        </Suspense>
+      </section>
+
       <section
         aria-labelledby="preferences-heading"
         className="w-full max-w-2xl space-y-4"
@@ -187,55 +236,6 @@ function SettingsPage() {
             onSettled={invalidateCurrentContext}
           />
         )}
-      </section>
-
-      <section
-        aria-labelledby="graphics-heading"
-        className="w-full max-w-2xl space-y-4"
-      >
-        <h2 className="text-headline-sm text-on-surface" id="graphics-heading">
-          Graphics
-        </h2>
-        <Suspense
-          fallback={
-            <LoadingRegion label="Loading graphics status…">
-              <StatusPanelSkeleton buttons />
-            </LoadingRegion>
-          }
-        >
-          <GraphicsSettingsSectionWithErrorBoundary />
-        </Suspense>
-      </section>
-
-      <section aria-labelledby="save-data-heading" className="space-y-4">
-        <h2 className="text-headline-sm text-on-surface" id="save-data-heading">
-          Save data
-        </h2>
-        <Suspense fallback={<SectionFallback label="Loading save data…" />}>
-          <SnapshotPanelsWithErrorBoundary
-            onBeforeContextChange={() => clearPlayerResultContext(queryClient)}
-            onCurrentContextChanged={invalidateCurrentContext}
-          />
-        </Suspense>
-      </section>
-
-      <section aria-labelledby="bridge-heading" className="space-y-4">
-        <h2 className="text-headline-sm text-on-surface" id="bridge-heading">
-          Bridge
-        </h2>
-        <Suspense
-          fallback={
-            <LoadingRegion
-              label="Loading bridge status…"
-              className="space-y-gutter"
-            >
-              <StatusPanelSkeleton header="title" buttons />
-              <StatusPanelSkeleton header="action" />
-            </LoadingRegion>
-          }
-        >
-          <BridgeStatusPanelWithErrorBoundary />
-        </Suspense>
       </section>
 
       <section

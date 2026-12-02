@@ -87,6 +87,24 @@ describe("Settings", () => {
     useMoneyballPreferences.setState({ defaultAnalysisView: "general" });
   });
 
+  it("puts what a save needs first and the once-a-season boosts last", async () => {
+    renderWithProviders({ initialEntries: ["/settings"] });
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+
+    expect(
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
+      "Save data",
+      "Bridge",
+      "Graphics",
+      "Preferences",
+      "All boosts",
+      "Open-source notices",
+    ]);
+  });
+
   it("renders Save data and Bridge without a managed-club section", async () => {
     renderWithProviders({ initialEntries: ["/settings"] });
 
