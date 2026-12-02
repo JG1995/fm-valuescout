@@ -44,8 +44,8 @@ export function AcademyGraduatesWorkspace({
 
   const members = classDetails.flatMap((detail) => detail.members);
   if (
-    members.length === 0 ||
-    members.some((member) => member.reportedCareerAppearances === null)
+    members.length > 0 &&
+    members.every((member) => academyMemberIsGraduate(member) === null)
   ) {
     return <AcademyGraduatesUnavailable />;
   }

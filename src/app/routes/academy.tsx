@@ -278,7 +278,10 @@ function AcademyPageContent() {
         open={createOpen}
         prefillYear={snapshotYear(snapshot.gameDate)}
         onClose={() => setCreateOpen(false)}
-        onCreated={() => setCreateOpen(false)}
+        onCreated={(academyClass) => {
+          setCreateOpen(false);
+          onOpenClass(academyClass);
+        }}
       />
       <AcademyClassDeletionModal
         target={deleteTarget}
