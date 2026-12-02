@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-02
+
+### Added
+
+- **Send recommended signings to an FM shortlist.** The Dashboard's **Recommended signings** panel has a **Send all to an FM shortlist** button. It creates a player shortlist in FM named `ValueScout` and the in-game date, such as `ValueScout 13 Jul 2027`, and puts the whole ranking on it: every recommended player for the panel's score mode, candidates, slot, and **Season stats** setting, not only the cards that fit the window, up to 3,000. The button shows a tick once FM has the list. If players were left off it, past 3,000 or not found in the running game, the panel says how many, and an error is shown there too. FM numbers a name it already has, such as `ValueScout 13 Jul 2027 (2)`, and one of the players is then also added to the older list of that name. FM makes a staff shortlist when its staff shortlists were on screen last. That empty list is deleted, and the app asks you to open **Scouting > Shortlist** in FM once and send again. The plugin's part of this is new and was not run in FM before this release, so check the list in FM after sending.
+- **Scores and standings in Develops as.** On **Training**, each slot in a player's **Develops as** list shows his potential score there, in its tier colour, and where that potential ranks in the save (`84`, `Top 4%`). The chosen slot keeps the standing beside its scores (`68 → 84 Top 4%`), whether the app suggested it or you chose it. A slot in a position he has yet to learn shows the standing he would have on his roles and foot alone.
+- **Positions on Training.** A **Positions** column beside **Plays** lists the positions each player is fully familiar with, 15 or more of 20.
+
+### Changed
+
+- **A tidier Recommended signings header.** The title row holds only the panel's two buttons. The candidates list, **General | Moneyball**, and **Season stats** sit on a row of their own under the title. A selected Starting XI slot shows as a chip beside the title, and its × shows all slots again. The two status lines are one shorter line that no longer repeats who is compared.
+- **Sending to FM needs the new bridge plugin.** Use **Update plugin** in Settings, restart FM, and Load Data with FM open on your save. Everything else works with the plugin you have.
+
+### Fixed
+
+- **Edit filters in a narrow window.** In a window about 1280 pixels wide, the filter line under Recommended signings was cut off and its **Edit filters** link could not be reached. The line now wraps.
+- **Hover explanations on Dashboard cards.** Hovering a card's slot shows its full definition again, and hovering **Age −N** shows why points came off. The panel's click area covered both.
+- **A signing's age stays on his card.** A long club name is now cut short before the age is.
+
 ## [0.41.0] - 2026-11-28
 
 ### Added
