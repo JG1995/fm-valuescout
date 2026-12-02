@@ -15,6 +15,7 @@ public sealed class ShortlistOperationServiceTests
     private const string SourceRequestId = "scan-1";
     private const uint ClubUid = 1234;
     private const int ManagerIndex = 357747;
+    private const int FirstTeamIndex = 879;
     private const string ListName = "ValueScout 13 Jul 2027";
     private static readonly IFmMemoryLayout Layout = Fm27Layout.Instance;
 
@@ -30,6 +31,7 @@ public sealed class ShortlistOperationServiceTests
             (ShortlistResult.Created, ListName, 0, 3, false),
             (result.Result!.Outcome, result.Result.Name, result.Result.NotFound, result.Result.OnList, result.Result.StrayListLeft));
         Assert.Equal(ManagerIndex, fm.Game.ManagerIndex);
+        Assert.Equal(FirstTeamIndex, fm.Game.TeamIndex);
         Assert.Equal(new[] { fm.PersonIndex(77), fm.PersonIndex(78), fm.PersonIndex(90) }, fm.Game.PlayerLists[ListName]);
         Assert.Empty(fm.Game.PlayerLists[FakeGame.DefaultList]);
         Assert.Equal(new[] { "Senior Staff" }, fm.Game.StaffLists.Keys);
@@ -219,6 +221,7 @@ public sealed class ShortlistOperationServiceTests
             var squad = new[] { AddPlayer(77), AddPlayer(78) };
             AddPlayer(90);
             var team = new byte[0x100];
+            WriteUInt32(team, Layout.ObjectDatabaseIndexOffset, FirstTeamIndex);
             WriteUInt64(team, Layout.TeamSquadBeginOffset, SquadAddress);
             WriteUInt64(team, Layout.TeamSquadEndOffset, SquadAddress + (ulong)(squad.Length * 8));
             WriteUInt64(team, Layout.TeamManagerPtrOffset, withManager ? ManagerAddress : 0);
@@ -307,6 +310,8 @@ public sealed class ShortlistOperationServiceTests
 
         public int? ManagerIndex { get; private set; }
 
+        public int? TeamIndex { get; private set; }
+
         public int Calls { get; private set; }
 
         public int Adds { get; private set; }
@@ -358,9 +363,10 @@ public sealed class ShortlistOperationServiceTests
             return true;
         }
 
-        public bool TryReadSelectedPlayerShortlist(int humanManagerIndex, out IReadOnlyList<int> personIndexes, out string? error)
+        public bool TryReadSelectedPlayerShortlist(int humanManagerIndex, int teamIndex, out IReadOnlyList<int> personIndexes, out string? error)
         {
             Called(humanManagerIndex);
+            TeamIndex = teamIndex;
             personIndexes = PlayerLists[SelectedPlayerList].ToArray();
             error = null;
             return true;

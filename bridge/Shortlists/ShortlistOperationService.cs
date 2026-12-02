@@ -51,8 +51,11 @@ internal interface IShortlistDispatcher
     /// </summary>
     bool TryAddPlayers(int humanManagerIndex, string listName, IReadOnlyList<int> personIndexes, out string? error);
 
-    /// <summary>Reads the database indexes of the people on the selected player shortlist.</summary>
-    bool TryReadSelectedPlayerShortlist(int humanManagerIndex, out IReadOnlyList<int> personIndexes, out string? error);
+    /// <summary>
+    /// Reads the database indexes of the people on the selected player shortlist. FM's Shortlist
+    /// screen asks for them with the manager's team; without it FM answers with stale contents.
+    /// </summary>
+    bool TryReadSelectedPlayerShortlist(int humanManagerIndex, int teamIndex, out IReadOnlyList<int> personIndexes, out string? error);
 
     /// <summary>Deletes the selected shortlist of the kind FM's shortlist screens showed last.</summary>
     bool TryDeleteSelectedShortlist(int humanManagerIndex, out string? error);
@@ -133,6 +136,12 @@ internal sealed class ShortlistOperationService
             return new ShortlistExecutionResult(false, ShortlistFailure.ManagerNotFound, null, managerDetail);
         }
 
+        // He manages the first team, which FM's Shortlist screen names when it reads a list.
+        if (!ClubTeams.TryReadDatabaseIndex(reader, teams.First(team => team.Type == 0).Address, layout, out var teamIndex))
+        {
+            return Failed(ShortlistFailure.ClubNotFound);
+        }
+
         var people = new List<int>();
         var notFound = 0;
         foreach (var playerUid in playerUids)
@@ -155,10 +164,10 @@ internal sealed class ShortlistOperationService
             return Done(new ShortlistResult { Outcome = ShortlistResult.NoPlayers, NotFound = notFound });
         }
 
-        return Fill(managerIndex, request.ShortlistName, people, notFound);
+        return Fill(managerIndex, teamIndex, request.ShortlistName, people, notFound);
     }
 
-    private ShortlistExecutionResult Fill(int manager, string name, IReadOnlyList<int> people, int notFound)
+    private ShortlistExecutionResult Fill(int manager, int team, string name, IReadOnlyList<int> people, int notFound)
     {
         ShortlistExecutionResult Stopped(string? error) =>
             new(false, ShortlistFailure.DispatchFailed, null, error);
@@ -190,7 +199,7 @@ internal sealed class ShortlistOperationService
         }
 
         // FM selects a list it creates, so the selected player shortlist is now the new, empty one.
-        if (!_dispatcher.TryReadSelectedPlayerShortlist(manager, out var held, out error))
+        if (!_dispatcher.TryReadSelectedPlayerShortlist(manager, team, out var held, out error))
         {
             return Stopped(error);
         }
@@ -208,7 +217,7 @@ internal sealed class ShortlistOperationService
         {
             var candidate = attempt == 1 ? name : $"{name} ({attempt})";
             if (!_dispatcher.TryAddPlayers(manager, candidate, new[] { people[0] }, out error)
-                || !_dispatcher.TryReadSelectedPlayerShortlist(manager, out held, out error))
+                || !_dispatcher.TryReadSelectedPlayerShortlist(manager, team, out held, out error))
             {
                 return Stopped(error);
             }
@@ -240,14 +249,14 @@ internal sealed class ShortlistOperationService
         if (sent.Count > 1)
         {
             if (!_dispatcher.TryAddPlayers(manager, listName, people, out error)
-                || !_dispatcher.TryReadSelectedPlayerShortlist(manager, out held, out error))
+                || !_dispatcher.TryReadSelectedPlayerShortlist(manager, team, out held, out error))
             {
                 return Stopped(error);
             }
 
             // FM may still be filling a long list: read once more before calling it short.
             if (held.Count < sent.Count
-                && !_dispatcher.TryReadSelectedPlayerShortlist(manager, out held, out error))
+                && !_dispatcher.TryReadSelectedPlayerShortlist(manager, team, out held, out error))
             {
                 return Stopped(error);
             }

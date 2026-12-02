@@ -549,7 +549,7 @@ internal sealed partial class GameActionDispatcher : IStaffLimitsReader
                 }
             }
 
-            return new FmList(items);
+            return new FmList(items) { Unread = count - items.Count };
         }
     }
 }
