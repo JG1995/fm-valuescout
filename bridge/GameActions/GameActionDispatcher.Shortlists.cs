@@ -15,6 +15,7 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
 {
     private const int PersonReferenceType = 28;
     private const int PersonSearchReferenceType = 73;
+    private const uint TeamKey = 1416914273; // "Ttea"
     private const uint SearchTypeKey = 1954115685; // "type"
     private const int PlayerShortlistSearch = 0;
     private const int AddPlayersToShortlistAction = 1097488485; // ActionID.PersonAddPlayersToShortlist
@@ -35,6 +36,7 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
     private static readonly TimeSpan ShortlistSettle = TimeSpan.FromMilliseconds(500);
 
     private ShortlistTypes? _shortlistTypes;
+    private ManualLogSource? _shortlistLog;
 
     public bool ShortlistsAvailable => StaffLimitsAvailable && _shortlistTypes is not null;
 
@@ -43,6 +45,7 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
         try
         {
             _shortlistTypes = ShortlistTypes.Resolve(_types!);
+            _shortlistLog = log;
             log.LogInfo("FM shortlists are available");
         }
         catch (Exception ex)
@@ -79,14 +82,15 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
                 .ToArray(),
             selected?.Get<FmText>(ShortlistDisplayNameKey)?.Value,
             selected?.Get<FmText>(ShortlistCountKey)?.Value);
+        Trace($"FM lists {lists.Names.Count} staff shortlists; the selected one shows \"{lists.SelectedCount}\"");
         return true;
     }
 
-    public bool TryReadSelectedPlayerShortlist(int humanManagerIndex, out IReadOnlyList<int> personIndexes, out string? error)
+    public bool TryReadSelectedPlayerShortlist(int humanManagerIndex, int teamIndex, out IReadOnlyList<int> personIndexes, out string? error)
     {
         personIndexes = Array.Empty<int>();
         if (!TryReadShortlistProperties(
-                _ => PlayerSearchReference(humanManagerIndex),
+                _ => PlayerSearchReference(humanManagerIndex, teamIndex),
                 new[] { PersonListProperty },
                 MaxListedPeople,
                 out var values,
@@ -101,16 +105,31 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
             return false;
         }
 
-        personIndexes = people.Items
+        var listed = people.Items
             .OfType<FmReference>()
             .Where(person => person.DatabaseReference >> 24 == PersonTable)
             .Select(person => person.DatabaseReference & 0xFFFFFF)
             .ToArray();
+        Trace(
+            $"the selected player shortlist holds {listed.Length} people"
+            + $" ({people.Items.Count + people.Unread} entries from FM for team {teamIndex})");
+
+        // An entry that is not a readable person must not pass for a shorter list: the request
+        // would then take a filled list for an empty one.
+        if (people.Unread > 0 || listed.Length != people.Items.Count)
+        {
+            error = "FM sent shortlist entries the plugin could not read";
+            return false;
+        }
+
+        personIndexes = listed;
         return true;
     }
 
-    public bool TryCreateShortlist(int humanManagerIndex, string name, out string? error) =>
-        TrySendShortlistEvent(
+    public bool TryCreateShortlist(int humanManagerIndex, string name, out string? error)
+    {
+        Trace($"creating \"{name}\"");
+        return TrySendShortlistEvent(
             subsystem => _types!.SendEvent.Invoke(subsystem, new[]
             {
                 (object)CreateShortlistEvent,
@@ -119,9 +138,12 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
             }),
             ShortlistSettle,
             out error);
+    }
 
-    public bool TryAddPlayers(int humanManagerIndex, string listName, IReadOnlyList<int> personIndexes, out string? error) =>
-        TrySendShortlistEvent(
+    public bool TryAddPlayers(int humanManagerIndex, string listName, IReadOnlyList<int> personIndexes, out string? error)
+    {
+        Trace($"adding {personIndexes.Count} players to \"{listName}\"");
+        return TrySendShortlistEvent(
             subsystem =>
             {
                 var types = _types!;
@@ -141,9 +163,12 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
             // A long list takes FM longer to fill before a read shows all of it.
             ShortlistSettle + TimeSpan.FromMilliseconds(personIndexes.Count / 2.0),
             out error);
+    }
 
-    public bool TryDeleteSelectedShortlist(int humanManagerIndex, out string? error) =>
-        TrySendShortlistEvent(
+    public bool TryDeleteSelectedShortlist(int humanManagerIndex, out string? error)
+    {
+        Trace("deleting the selected shortlist");
+        return TrySendShortlistEvent(
             subsystem => _types!.SendEvent.Invoke(subsystem, new[]
             {
                 (object)DeleteShortlistConfirmedEvent,
@@ -152,6 +177,10 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
             }),
             ShortlistSettle,
             out error);
+    }
+
+    /// <summary>One line per step in the plugin log, so a failed request says where it went wrong.</summary>
+    private void Trace(string message) => _shortlistLog?.LogInfo($"Shortlist: {message}");
 
     private bool TrySendShortlistEvent(Action<object> send, TimeSpan settle, out string? error)
     {
@@ -203,11 +232,16 @@ internal sealed partial class GameActionDispatcher : IShortlistDispatcher
             PersonReferenceType,
             (DrefKey, (int)((PersonTable << 24) | (uint)humanManagerIndex))));
 
-    /// <summary>The manager's player shortlist search, whose person list is the selected player shortlist.</summary>
-    private object PlayerSearchReference(int humanManagerIndex) =>
+    /// <summary>
+    /// The manager's player shortlist search, named as FM's Shortlist screen names it: its person
+    /// list is the selected player shortlist. Without the team FM keeps answering with what the
+    /// list held when the reference was first read, so a list just filled read as empty.
+    /// </summary>
+    private object PlayerSearchReference(int humanManagerIndex, int teamIndex) =>
         _shortlistTypes!.NewPersonSearchReference(_types!, SessionPairs(
             PersonSearchReferenceType,
             (HumanManagerKey, (int)((PersonTable << 24) | (uint)humanManagerIndex)),
+            (TeamKey, (int)((TeamTable << 24) | (uint)teamIndex)),
             (SearchTypeKey, PlayerShortlistSearch)));
 
     private List<(uint Id, int Value)> SessionPairs(int referenceType, params (uint Id, int Value)[] rest)

@@ -19,7 +19,11 @@ internal sealed record FmRecord(IReadOnlyDictionary<uint, FmValue> Items) : FmVa
         Items.TryGetValue(key, out var value) ? value as T : null;
 }
 
-internal sealed record FmList(IReadOnlyList<FmValue> Items) : FmValue;
+internal sealed record FmList(IReadOnlyList<FmValue> Items) : FmValue
+{
+    /// <summary>Entries FM sent that the copy could not read, so <see cref="Items"/> lacks them.</summary>
+    public int Unread { get; init; }
+}
 
 /// <summary>FM's reference to a database record: the table in the top byte and the index below.</summary>
 internal sealed record FmReference(int DatabaseReference) : FmValue;
