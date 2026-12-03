@@ -18,6 +18,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "ManManagement",
             "JudgingPlayerPotential",
             "JudgingPlayerAbility",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -29,6 +30,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "JudgingPlayerAbility",
             "JudgingPlayerPotential",
             "TacticalKnowledge",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -40,6 +42,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Attacking",
             "Technical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -51,6 +54,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Attacking",
             "Tactical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -62,6 +66,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Defending",
             "Technical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -73,6 +78,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Defending",
             "Tactical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -84,6 +90,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Possession",
             "Technical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -95,12 +102,19 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "Possession",
             "Tactical",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
         role_id: "coach_fitness",
         display_name: "Coach: Fitness",
-        attributes: &["Authority", "Determination", "Motivating", "Fitness"],
+        attributes: &[
+            "Authority",
+            "Determination",
+            "Motivating",
+            "Fitness",
+            "Professionalism",
+        ],
     },
     StaffRoleDefinition {
         role_id: "coach_goalkeeping",
@@ -112,6 +126,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "GoalkeepingDistribution",
             "GoalkeepingHandling",
             "GoalkeepingReflexes",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -123,6 +138,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Motivating",
             "SetPieces",
             "TacticalKnowledge",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -132,6 +148,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "ManManagement",
             "JudgingPlayerPotential",
             "JudgingPlayerAbility",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -141,6 +158,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "WorkingWithYoungsters",
             "JudgingPlayerPotential",
             "JudgingPlayerAbility",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -150,6 +168,7 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Adaptability",
             "JudgingPlayerPotential",
             "JudgingPlayerAbility",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
@@ -159,17 +178,18 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "JudgingPlayerPotential",
             "JudgingPlayerAbility",
             "Negotiating",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
         role_id: "technical_director",
         display_name: "Technical Director",
-        attributes: &["JudgingStaffAbility", "Negotiating"],
+        attributes: &["JudgingStaffAbility", "Negotiating", "Professionalism"],
     },
     StaffRoleDefinition {
         role_id: "recruitment_analyst",
         display_name: "Recruitment Analyst",
-        attributes: &["DataAnalysis", "JudgingPlayerAbility"],
+        attributes: &["DataAnalysis", "JudgingPlayerAbility", "Professionalism"],
     },
     StaffRoleDefinition {
         role_id: "head_performance_analyst",
@@ -179,22 +199,23 @@ const STAFF_ROLES: &[StaffRoleDefinition] = &[
             "Determination",
             "JudgingPlayerAbility",
             "TacticalKnowledge",
+            "Professionalism",
         ],
     },
     StaffRoleDefinition {
         role_id: "performance_analyst",
         display_name: "Performance Analyst",
-        attributes: &["DataAnalysis", "TacticalKnowledge"],
+        attributes: &["DataAnalysis", "TacticalKnowledge", "Professionalism"],
     },
     StaffRoleDefinition {
         role_id: "physio",
         display_name: "Physio",
-        attributes: &["Physiotherapy"],
+        attributes: &["Physiotherapy", "Professionalism"],
     },
     StaffRoleDefinition {
         role_id: "sports_scientist",
         display_name: "Sports Scientist",
-        attributes: &["SportsScience"],
+        attributes: &["SportsScience", "Professionalism"],
     },
 ];
 
@@ -204,7 +225,7 @@ pub fn all_staff_roles() -> &'static [StaffRoleDefinition] {
 
 /// Model version of the checked-in staff per-role score formula
 /// (`score_staff_role`).
-pub const SCORE_MODEL_VERSION: i64 = 1;
+pub const SCORE_MODEL_VERSION: i64 = 2;
 
 /// Fixed SQL alias of the one compact staff metric row joined per current
 /// staff member when a query reads role metrics.
@@ -606,8 +627,10 @@ pub(crate) mod test_support {
     /// JSON attributes for a staff member with every staff attribute key set
     /// to 10, so every closed-catalog role scores 50.
     pub(crate) fn all_ten_attributes_json() -> String {
+        // Professionalism is hidden, so it is not a staff metric column.
         let attributes = super::super::metrics::STAFF_ATTRIBUTE_KEYS
             .iter()
+            .chain(&["Professionalism"])
             .map(|key| ((*key).to_string(), serde_json::Value::from(10)))
             .collect::<serde_json::Map<_, _>>();
         serde_json::to_string(&attributes).expect("serialize staff attributes")
@@ -818,9 +841,10 @@ mod tests {
             ("sports_scientist", &["SportsScience"][..].as_ref()),
         ];
         for (role_id, attributes) in expected {
+            // Professionalism counts in every role, as its last attribute.
             assert_eq!(
-                role(role_id).attributes,
-                *attributes,
+                role(role_id).attributes.split_last(),
+                Some((&"Professionalism", *attributes)),
                 "formula for {role_id}"
             );
         }
@@ -829,8 +853,11 @@ mod tests {
     #[test]
     fn scores_single_and_multi_attribute_roles_on_a_hundred_point_scale() {
         assert_eq!(
-            score_staff_role(&attrs(&[("Physiotherapy", Some(17))]), role("physio")),
-            Some(85)
+            score_staff_role(
+                &attrs(&[("Physiotherapy", Some(17)), ("Professionalism", Some(13))]),
+                role("physio"),
+            ),
+            Some(75)
         );
         assert_eq!(
             score_staff_role(
@@ -838,10 +865,11 @@ mod tests {
                     ("ManManagement", Some(10)),
                     ("JudgingPlayerPotential", Some(11)),
                     ("JudgingPlayerAbility", Some(12)),
+                    ("Professionalism", Some(15)),
                 ]),
                 role("assistant_manager"),
             ),
-            Some(55)
+            Some(60)
         );
         assert_eq!(
             score_staff_role(
@@ -851,6 +879,7 @@ mod tests {
                     ("JudgingPlayerAbility", Some(12)),
                     ("JudgingPlayerPotential", Some(13)),
                     ("TacticalKnowledge", Some(14)),
+                    ("Professionalism", Some(12)),
                 ]),
                 role("manager"),
             ),
@@ -862,8 +891,8 @@ mod tests {
     fn rounds_the_mean_after_scaling() {
         assert_eq!(
             score_staff_role(
-                &attrs(&[("DataAnalysis", Some(10)), ("TacticalKnowledge", Some(11))]),
-                role("performance_analyst"),
+                &attrs(&[("Physiotherapy", Some(10)), ("Professionalism", Some(11))]),
+                role("physio"),
             ),
             Some(53)
         );
@@ -872,16 +901,21 @@ mod tests {
     #[test]
     fn rejects_missing_null_and_out_of_range_inputs() {
         assert_eq!(score_staff_role(&HashMap::new(), role("physio")), None);
+        for physiotherapy in [None, Some(0), Some(21)] {
+            assert_eq!(
+                score_staff_role(
+                    &attrs(&[
+                        ("Physiotherapy", physiotherapy),
+                        ("Professionalism", Some(10)),
+                    ]),
+                    role("physio"),
+                ),
+                None
+            );
+        }
+        // A staff member read before the bridge published Professionalism has no score.
         assert_eq!(
-            score_staff_role(&attrs(&[("Physiotherapy", None)]), role("physio")),
-            None
-        );
-        assert_eq!(
-            score_staff_role(&attrs(&[("Physiotherapy", Some(0))]), role("physio")),
-            None
-        );
-        assert_eq!(
-            score_staff_role(&attrs(&[("Physiotherapy", Some(21))]), role("physio")),
+            score_staff_role(&attrs(&[("Physiotherapy", Some(15))]), role("physio")),
             None
         );
     }
@@ -973,7 +1007,7 @@ mod tests {
                     (1, 1, 'Current', 40, '[]', 'male', 100, 120, '{}'),
                     (2, 9, 'Old', 50, '[]', 'male', 90, 100, '{}');
                  INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version)
-                 VALUES (1, 1, 1);",
+                 VALUES (1, 1, 2);",
             )
             .expect("seed staff snapshots");
         (temp_dir, db)

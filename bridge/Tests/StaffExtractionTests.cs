@@ -61,6 +61,7 @@ public sealed class StaffExtractionTests
 
         PlaceIdentity(reader, layout, person, "Staff Reader", 1984, 200, nationUid: 208);
         reader.AddBytes(person + 0x70, new byte[] { 20 });
+        reader.AddBytes(person + 0x74, new byte[] { 13 });
         reader.AddBytes(person + (ulong)layout.GenderOffset, new byte[] { 0x12 });
         PlaceStaffAttributes(reader, layout, staffBlock);
         PlaceTeamAndClub(
@@ -97,6 +98,7 @@ public sealed class StaffExtractionTests
             Assert.Equal(attribute.Value, record.Attributes[attribute.Key]);
         }
         Assert.Equal(20, record.Attributes["Adaptability"]);
+        Assert.Equal(13, record.Attributes["Professionalism"]);
         Assert.Equal(16, record.JobId);
         Assert.Equal(75_000, record.WeeklyWageGbp);
         Assert.Equal(2029, record.ContractExpiryYear);
@@ -283,9 +285,10 @@ public sealed class StaffExtractionTests
                 dump.RootElement.GetProperty("staff").EnumerateArray()
                     .Select(record => record.GetProperty("uid").GetUInt32()));
             var serializedAttributes = dump.RootElement.GetProperty("staff")[0].GetProperty("attributes");
-            Assert.Equal(24, serializedAttributes.EnumerateObject().Count());
+            Assert.Equal(25, serializedAttributes.EnumerateObject().Count());
             Assert.Equal(19, serializedAttributes.GetProperty("Authority").GetInt32());
             Assert.Equal(20, serializedAttributes.GetProperty("Adaptability").GetInt32());
+            Assert.Equal(13, serializedAttributes.GetProperty("Professionalism").GetInt32());
             var reserveManager = dump.RootElement.GetProperty("staff")[1];
             Assert.Equal(3, reserveManager.GetProperty("teamType").GetInt32());
             Assert.Equal("reserve", reserveManager.GetProperty("teamLevel").GetString());
@@ -446,6 +449,7 @@ public sealed class StaffExtractionTests
         reader.AddBytes(block, data);
         PlaceIdentity(reader, layout, person, name, 1980, 1, nationUid: 208);
         reader.AddBytes(person + 0x70, new byte[] { 20 });
+        reader.AddBytes(person + 0x74, new byte[] { 13 });
     }
 
     private static void PlaceScannableObject(

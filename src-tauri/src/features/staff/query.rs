@@ -940,7 +940,7 @@ mod tests {
         conn
     }
     fn seed(conn: &Connection, managed_club: bool) {
-        conn.execute_batch("INSERT INTO saves (id,name,is_active) VALUES (1,'Save',1); INSERT INTO snapshots (id,save_id,is_current,schema_version,generated_at_utc,game_version,supported_game_version,bridge_version,protocol_version,game_date_source,scan_truncated,player_count) VALUES (1,1,1,8,'now','26.3','26.3','0.4',1,'unknown',0,0),(2,1,0,8,'old','26.3','26.3','0.4',1,'unknown',0,0); INSERT INTO staff (snapshot_id,uid,name,age,nationalities_json,gender,ca,pa,staff_attributes_json,club) VALUES (1,1,'Alpha',40,'[\"DEN\"]','male',100,120,'{\"Authority\":18}','Club A'),(1,2,'Beta',41,'[\"SWE\"]','female',110,130,'{\"Authority\":15}','Club B'),(1,3,'Gamma',42,'[]','unknown',90,100,'{\"Authority\":null}','Other'),(2,9,'Old',50,'[]','unknown',200,200,'{}','Club A'); INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness) VALUES (1, 1, 1, 80), (1, 2, 1, 70), (1, 3, 1, NULL);").unwrap();
+        conn.execute_batch("INSERT INTO saves (id,name,is_active) VALUES (1,'Save',1); INSERT INTO snapshots (id,save_id,is_current,schema_version,generated_at_utc,game_version,supported_game_version,bridge_version,protocol_version,game_date_source,scan_truncated,player_count) VALUES (1,1,1,8,'now','26.3','26.3','0.4',1,'unknown',0,0),(2,1,0,8,'old','26.3','26.3','0.4',1,'unknown',0,0); INSERT INTO staff (snapshot_id,uid,name,age,nationalities_json,gender,ca,pa,staff_attributes_json,club) VALUES (1,1,'Alpha',40,'[\"DEN\"]','male',100,120,'{\"Authority\":18}','Club A'),(1,2,'Beta',41,'[\"SWE\"]','female',110,130,'{\"Authority\":15}','Club B'),(1,3,'Gamma',42,'[]','unknown',90,100,'{\"Authority\":null}','Other'),(2,9,'Old',50,'[]','unknown',200,200,'{}','Club A'); INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness) VALUES (1, 1, 2, 80), (1, 2, 2, 70), (1, 3, 2, NULL);").unwrap();
         if managed_club {
             conn.execute_batch(
                 "INSERT INTO managed_club_settings (save_id,club_name) VALUES (1,'Club A');",
@@ -1011,7 +1011,7 @@ mod tests {
             "UPDATE staff SET club_uid = 101 WHERE snapshot_id = 1 AND uid = 1;
              INSERT INTO staff (snapshot_id,uid,name,age,nationalities_json,gender,ca,pa,staff_attributes_json,club,club_uid)
                  VALUES (1,4,'Namesake',40,'[]','unknown',100,120,'{}','Club A',202);
-             INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 4, 1);
+             INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 4, 2);
              INSERT INTO managed_club_settings (save_id,club_name,club_uid) VALUES (1,'Club A',101);",
         )
         .unwrap();
@@ -1384,7 +1384,7 @@ mod tests {
                 staff_attributes_json, club
              ) VALUES (2, 1, 'Replacement', 30, '[]', 'unknown', 150, 160, '{}', 'New Club');
              INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version)
-             VALUES (2, 1, 1), (2, 9, 1);",
+             VALUES (2, 1, 2), (2, 9, 2);",
         )
         .expect("replace current snapshot");
 
@@ -2014,7 +2014,7 @@ mod tests {
                     (1, 7, 'Foxtrot', 37, '[]', 'male', 110, 110, '{"Authority":20}', NULL),
                     (1, 8, 'golf', 36, '[]', 'unknown', 120, 125, '{"Authority":5}', 'Other');
                  INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness)
-                 VALUES (1, 4, 1, 80), (1, 5, 1, NULL), (1, 6, 1, 55), (1, 7, 1, 70), (1, 8, 1, 80);
+                 VALUES (1, 4, 2, 80), (1, 5, 2, NULL), (1, 6, 2, 55), (1, 7, 2, 70), (1, 8, 2, 80);
                  INSERT INTO saves (id, name, is_active) VALUES (2, 'Inactive', 0);
                  INSERT INTO staff_shortlist_entries (
                     save_id, staff_uid, preferred_job, coaching_qualifications

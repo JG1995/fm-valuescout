@@ -44,7 +44,7 @@ use crate::features::snapshot::{load_data, service};
 use crate::features::staff;
 
 /// The dump validator's staff attribute keys, which it keeps private.
-const STAFF_ATTRIBUTE_KEYS: [&str; 24] = [
+const STAFF_ATTRIBUTE_KEYS: [&str; 25] = [
     "Attacking",
     "Defending",
     "Fitness",
@@ -64,6 +64,7 @@ const STAFF_ATTRIBUTE_KEYS: [&str; 24] = [
     "SportsScience",
     "Authority",
     "Adaptability",
+    "Professionalism",
     "DataAnalysis",
     "WorkingWithYoungsters",
     "GoalkeepingDistribution",
@@ -179,7 +180,7 @@ fn write_dump(path: &Path, scale: Scale, game_date: &str, seed: u64) -> std::io:
     let mut rng = Rng(seed);
     write!(
         out,
-        r#"{{"schemaVersion":11,"generatedAtUtc":"{game_date}T10:00:00.000Z","gameVersion":"26.3.2.2329565","supportedGameVersion":"26.3","bridgeVersion":"0.1.0","protocolVersion":1,"gameDate":"{game_date}","gameDateSource":"derived","gameDateBasis":"next-fixture-consensus","playerDatabaseScope":"men","scanTruncated":false,"maxAccepted":null,"playerCount":{},"staffCount":{},"manager":null,"players":["#,
+        r#"{{"schemaVersion":12,"generatedAtUtc":"{game_date}T10:00:00.000Z","gameVersion":"26.3.2.2329565","supportedGameVersion":"26.3","bridgeVersion":"0.1.0","protocolVersion":1,"gameDate":"{game_date}","gameDateSource":"derived","gameDateBasis":"next-fixture-consensus","playerDatabaseScope":"men","scanTruncated":false,"maxAccepted":null,"playerCount":{},"staffCount":{},"manager":null,"players":["#,
         scale.players, scale.staff
     )?;
     for index in 0..scale.players {

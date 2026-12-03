@@ -180,7 +180,7 @@ public sealed class CapADumpTests
 
             Assert.True(result.Success, result.Error);
             using var doc = JsonDocument.Parse(File.ReadAllText(BridgePaths.GetDumpPath(bridgeDir)));
-            Assert.Equal(11, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(BridgeProtocol.DumpSchemaVersion, doc.RootElement.GetProperty("schemaVersion").GetInt32());
             var players = doc.RootElement.GetProperty("players").EnumerateArray().ToList();
             var generated = players.Single(player => player.GetProperty("uid").GetUInt32() == 1);
             Assert.Equal(
@@ -437,11 +437,12 @@ public sealed class CapADumpTests
         Assert.Equal(8u, root.GetProperty("staff")[0].GetProperty("uid").GetUInt32());
         Assert.Equal("female", root.GetProperty("staff")[0].GetProperty("gender").GetString());
         Assert.Equal(
-            Fm27Layout.Instance.StaffAttributeEntries.Count + 1,
+            Fm27Layout.Instance.StaffAttributeEntries.Count + 2,
             root.GetProperty("staff")[0].GetProperty("attributes").EnumerateObject().Count());
         Assert.Equal(15, root.GetProperty("staff")[0].GetProperty("attributes").GetProperty("Attacking").GetInt32());
         Assert.Equal(15, root.GetProperty("staff")[0].GetProperty("attributes").GetProperty("Authority").GetInt32());
         Assert.Equal(15, root.GetProperty("staff")[0].GetProperty("attributes").GetProperty("Adaptability").GetInt32());
+        Assert.Equal(15, root.GetProperty("staff")[0].GetProperty("attributes").GetProperty("Professionalism").GetInt32());
         Assert.Equal(8u, root.GetProperty("manager").GetProperty("uid").GetUInt32());
         Assert.Equal("Example FC", root.GetProperty("manager").GetProperty("club").GetString());
         Assert.Equal("ENG", root.GetProperty("players")[0].GetProperty("nationalities")[0].GetString());
@@ -1979,6 +1980,7 @@ public sealed class CapADumpTests
             entry => entry.Key,
             _ => (int?)value);
         attributes["Adaptability"] = value;
+        attributes["Professionalism"] = value;
         return attributes;
     }
 

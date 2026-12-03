@@ -194,12 +194,12 @@ fn loads_fm27_candidate_scores_from_the_current_pool_only() {
              staff_attributes_json, club
          ) VALUES (2, 5, 'Wrong snapshot', 40, '[]', 'unknown', 100, 120, '{}', 'Club A');
          INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness, coach_goalkeeping, recruitment_analyst) VALUES
-             (1, 1, 1, 71, NULL, NULL),
-             (1, 2, 1, NULL, 72, NULL),
-             (1, 3, 1, NULL, NULL, 83),
-             (1, 4, 1, 99, NULL, NULL),
-             (1, 6, 1, NULL, NULL, NULL),
-             (2, 5, 1, NULL, NULL, 99);"
+             (1, 1, 2, 71, NULL, NULL),
+             (1, 2, 2, NULL, 72, NULL),
+             (1, 3, 2, NULL, NULL, 83),
+             (1, 4, 2, 99, NULL, NULL),
+             (1, 6, 2, NULL, NULL, NULL),
+             (2, 5, 2, NULL, NULL, 99);"
     )
     .expect("insert score fixtures");
 
@@ -263,11 +263,11 @@ fn joins_only_current_pool_staff_and_preserves_scores_and_classification() {
     shortlist(&conn, 10, "Head of Sports Science");
     shortlist(&conn, 11, "Assistant Manager");
     conn.execute_batch(
-        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager) VALUES (1, 1, 1, 72), (1, 2, 1, 99), (1, 11, 1, 73);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, manager) VALUES (1, 8, 1, 81);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical, coach_possession_tactical) VALUES (1, 4, 1, 80, 90);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical) VALUES (1, 6, 1, NULL);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 3, 1), (1, 5, 1), (1, 7, 1), (1, 9, 1), (1, 10, 1);",
+        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager) VALUES (1, 1, 2, 72), (1, 2, 2, 99), (1, 11, 2, 73);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, manager) VALUES (1, 8, 2, 81);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical, coach_possession_tactical) VALUES (1, 4, 2, 80, 90);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical) VALUES (1, 6, 2, NULL);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 3, 2), (1, 5, 2), (1, 7, 2), (1, 9, 2), (1, 10, 2);",
     )
     .expect("insert persisted scores");
 
@@ -354,11 +354,11 @@ fn allocates_leads_and_recruitment_analyst_from_persisted_scores() {
         shortlist(&conn, uid, preferred_job);
     }
     conn.execute_batch(
-        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, head_performance_analyst, performance_analyst) VALUES (1, 1, 1, 95, 60), (1, 2, 1, 80, 90);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, scout) VALUES (1, 3, 1, 85), (1, 4, 1, 70);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, physio) VALUES (1, 5, 1, 85), (1, 6, 1, 70);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, sports_scientist) VALUES (1, 7, 1, 85), (1, 8, 1, 70);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, recruitment_analyst) VALUES (1, 9, 1, 99);",
+        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, head_performance_analyst, performance_analyst) VALUES (1, 1, 2, 95, 60), (1, 2, 2, 80, 90);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, scout) VALUES (1, 3, 2, 85), (1, 4, 2, 70);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, physio) VALUES (1, 5, 2, 85), (1, 6, 2, 70);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, sports_scientist) VALUES (1, 7, 2, 85), (1, 8, 2, 70);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, recruitment_analyst) VALUES (1, 9, 2, 99);",
     )
     .expect("insert persisted scores");
 
@@ -441,14 +441,14 @@ fn allocates_persisted_fitness_and_goalkeeping_scores_with_exact_vacancy_evidenc
         shortlist(&conn, uid, preferred_job);
     }
     conn.execute_batch(
-        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical) VALUES (1, 1, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_tactical) VALUES (1, 2, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_defending_technical) VALUES (1, 3, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_defending_tactical) VALUES (1, 4, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_possession_technical) VALUES (1, 5, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_possession_tactical) VALUES (1, 6, 1, 80);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness) VALUES (1, 7, 1, 75), (1, 8, 1, NULL);
-         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_goalkeeping) VALUES (1, 9, 1, 76), (1, 10, 1, NULL);",
+        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_technical) VALUES (1, 1, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_attacking_tactical) VALUES (1, 2, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_defending_technical) VALUES (1, 3, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_defending_tactical) VALUES (1, 4, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_possession_technical) VALUES (1, 5, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_possession_tactical) VALUES (1, 6, 2, 80);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_fitness) VALUES (1, 7, 2, 75), (1, 8, 2, NULL);
+         INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, coach_goalkeeping) VALUES (1, 9, 2, 76), (1, 10, 2, NULL);",
     )
     .expect("insert persisted scores");
 
@@ -503,7 +503,7 @@ fn places_standalone_club_results_after_enabled_squads_without_senior() {
     insert_staff(&conn, 1, "Unsupported", Some("Club A"));
     shortlist(&conn, 1, "Kit Manager");
     conn.execute(
-        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 1, 1)",
+        "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version) VALUES (1, 1, 2)",
         [],
     )
     .expect("insert compact row");
@@ -592,13 +592,13 @@ fn pools_unshortlisted_club_staff_by_current_job_without_the_human_manager() {
     set_job(&conn, 50, 16);
     conn.execute_batch(
         "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, manager, assistant_manager, physio) VALUES
-             (1, 1, 1, NULL, 70, NULL),
-             (1, 2, 1, NULL, 80, NULL),
-             (1, 3, 1, NULL, NULL, 75),
-             (1, 4, 1, NULL, 99, NULL),
-             (1, 5, 1, 60, NULL, NULL),
-             (1, 6, 1, NULL, 99, NULL),
-             (1, 50, 1, 99, NULL, NULL);",
+             (1, 1, 2, NULL, 70, NULL),
+             (1, 2, 2, NULL, 80, NULL),
+             (1, 3, 2, NULL, NULL, 75),
+             (1, 4, 2, NULL, 99, NULL),
+             (1, 5, 2, 60, NULL, NULL),
+             (1, 6, 2, NULL, 99, NULL),
+             (1, 50, 2, 99, NULL, NULL);",
     )
     .expect("insert persisted scores");
 
@@ -643,7 +643,7 @@ fn a_shortlisted_current_staff_member_keeps_their_preferred_job() {
     shortlist(&conn, 1, "Assistant Manager");
     conn.execute(
         "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager)
-         VALUES (1, 1, 1, 70)",
+         VALUES (1, 1, 2, 70)",
         [],
     )
     .expect("insert persisted score");
@@ -678,7 +678,7 @@ fn a_skipped_person_leaves_the_pool_until_restored() {
     shortlist(&conn, 2, "Assistant Manager");
     conn.execute(
         "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager)
-         VALUES (1, 1, 1, 90), (1, 2, 1, 80)",
+         VALUES (1, 1, 2, 90), (1, 2, 2, 80)",
         [],
     )
     .expect("insert persisted scores");
@@ -877,13 +877,13 @@ fn names_the_action_each_recommendation_needs() {
              snapshot_id, uid, score_model_version, assistant_manager, scout, manager, physio,
              sports_scientist, coach_goalkeeping, coach_attacking_technical
          ) VALUES
-             (1, 1, 1, 70, NULL, NULL, NULL, NULL, NULL, NULL),
-             (1, 2, 1, NULL, 71, NULL, NULL, NULL, NULL, NULL),
-             (1, 3, 1, NULL, NULL, 72, NULL, NULL, NULL, NULL),
-             (1, 4, 1, NULL, NULL, NULL, 73, NULL, NULL, NULL),
-             (1, 5, 1, NULL, NULL, NULL, NULL, 74, NULL, NULL),
-             (1, 6, 1, NULL, NULL, NULL, NULL, NULL, 75, NULL),
-             (1, 7, 1, NULL, NULL, NULL, NULL, NULL, NULL, 76);",
+             (1, 1, 2, 70, NULL, NULL, NULL, NULL, NULL, NULL),
+             (1, 2, 2, NULL, 71, NULL, NULL, NULL, NULL, NULL),
+             (1, 3, 2, NULL, NULL, 72, NULL, NULL, NULL, NULL),
+             (1, 4, 2, NULL, NULL, NULL, 73, NULL, NULL, NULL),
+             (1, 5, 2, NULL, NULL, NULL, NULL, 74, NULL, NULL),
+             (1, 6, 2, NULL, NULL, NULL, NULL, NULL, 75, NULL),
+             (1, 7, 2, NULL, NULL, NULL, NULL, NULL, NULL, 76);",
     )
     .expect("insert persisted scores");
 
@@ -954,9 +954,9 @@ fn pools_only_staff_at_the_managed_club_uid_when_another_club_shares_its_name() 
         "UPDATE staff SET club_uid = 101 WHERE snapshot_id = 1 AND uid = 1;
          UPDATE staff SET club_uid = 202 WHERE snapshot_id = 1 AND uid IN (2, 3);
          INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager, physio) VALUES
-             (1, 1, 1, 70, NULL),
-             (1, 2, 1, 90, NULL),
-             (1, 3, 1, NULL, 75);",
+             (1, 1, 2, 70, NULL),
+             (1, 2, 2, 90, NULL),
+             (1, 3, 2, NULL, 75);",
     )
     .expect("insert clubs and scores");
 
@@ -1002,7 +1002,7 @@ fn reads_each_club_staff_members_team_and_the_planner_team_names() {
     shortlist(&conn, 2, "Scout");
     conn.execute(
         "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager)
-         VALUES (1, 1, 1, 70), (1, 2, 1, NULL)",
+         VALUES (1, 1, 2, 70), (1, 2, 2, NULL)",
         [],
     )
     .expect("insert persisted score");
@@ -1039,7 +1039,7 @@ fn pools_a_club_set_piece_coach_by_fm_job_type_22() {
     shortlist(&conn, 2, "Set Piece Coach");
     conn.execute(
         "INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, set_piece_coach)
-         VALUES (1, 1, 1, 60), (1, 2, 1, 80)",
+         VALUES (1, 1, 2, 60), (1, 2, 2, 80)",
         [],
     )
     .expect("insert persisted scores");
@@ -1102,10 +1102,10 @@ fn a_team_with_its_own_staff_shortlist_recruits_only_from_it() {
          INSERT INTO staff_role_metrics (
              snapshot_id, uid, score_model_version, assistant_manager, director_of_football
          ) VALUES
-             (1, 1, 1, 60, NULL),
-             (1, 2, 1, 90, NULL),
-             (1, 3, 1, NULL, 70),
-             (1, 4, 1, 95, NULL);",
+             (1, 1, 2, 60, NULL),
+             (1, 2, 2, 90, NULL),
+             (1, 3, 2, NULL, 70),
+             (1, 4, 2, 95, NULL);",
     )
     .expect("put people on the senior shortlist and score them");
 
