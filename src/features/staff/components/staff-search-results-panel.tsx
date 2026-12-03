@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { NationalityCell } from "@/components/player-table/nationality-cell";
 import {
   ConfigurableColumnsControl,
@@ -198,7 +199,7 @@ function StaffIdentityCell({
           {name ?? "…"}
         </span>
         {context ? (
-          <span className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-on-surface-variant">
+          <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-on-surface-variant">
             <span
               aria-hidden="true"
               className="h-3 w-3 shrink-0 rounded-[2px] bg-surface-container-high"
@@ -605,6 +606,7 @@ export function StaffSearchResultsPanel({
   onUnemployedOnlyChange,
   onBoostSuccess,
   onRowActivate,
+  actionsHost,
 }: {
   activeSnapshotId: number | null;
   scope?: StaffWorkspaceScope;
@@ -624,6 +626,11 @@ export function StaffSearchResultsPanel({
   onUnemployedOnlyChange?: (unemployedOnly: boolean) => void;
   onBoostSuccess?: () => Promise<void>;
   onRowActivate?: (staff: StaffSummary) => void;
+  /**
+   * Where My Staff's once-a-season boost goes: the page header, so the table
+   * keeps the row a panel action would take.
+   */
+  actionsHost?: HTMLElement | null;
 }) {
   const isShortlist = scope === "search" && shortlistOnly;
   const fixedColumnIds = useMemo(
@@ -954,10 +961,11 @@ export function StaffSearchResultsPanel({
       onResetColumns={resetStoredColumns}
     />
   );
-  // Dataset toggles owned by the toolbar dataset slot: the Shortlist switch
-  // is always offered on Staff Search, while Preferred Job and Only
-  // unemployed appear only while shortlisting. Page actions (Upload,
-  // Configure, Optimize) and the My Staff boost stay outside the toolbar.
+  // Dataset toggles owned by the toolbar dataset slot: the Shortlist and
+  // Only unemployed switches are always offered on Staff Search, while
+  // Preferred Job, which only the shortlist holds, appears only while
+  // shortlisting. Page actions (Upload, Configure, Optimize) and the My
+  // Staff boost stay outside the toolbar.
   const datasetToggles =
     scope === "search" ? (
       <>
@@ -966,30 +974,30 @@ export function StaffSearchResultsPanel({
           onChange={onShortlistOnlyChange}
         />
         {isShortlist ? (
-          <>
-            {/* Set apart from the Shortlist switch's label before it. */}
-            <label className="ml-2 flex items-center gap-2 text-body-md text-on-surface">
-              Preferred Job
-              <select
-                className={selectClasses}
-                value={preferredJob ?? ""}
-                onChange={(event) => onPreferredJobChange?.(event.target.value)}
-              >
-                <option value="">All jobs</option>
-                {(preferredJobOptions ?? []).map((job) => (
-                  <option key={job} value={job}>
-                    {job}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Switch
-              label="Only unemployed"
-              checked={unemployedOnly === true}
-              onChange={(next) => onUnemployedOnlyChange?.(next)}
-            />
-          </>
+          // Set apart from the Shortlist switch's label before it.
+          <label className="ml-2 flex items-center gap-2 text-body-md text-on-surface">
+            Preferred Job
+            <select
+              className={selectClasses}
+              value={preferredJob ?? ""}
+              onChange={(event) => onPreferredJobChange?.(event.target.value)}
+            >
+              <option value="">All jobs</option>
+              {(preferredJobOptions ?? []).map((job) => (
+                <option key={job} value={job}>
+                  {job}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
+        <Switch
+          label="Only unemployed"
+          // Without Preferred Job it follows the Shortlist switch's label.
+          className={isShortlist ? undefined : "ml-2"}
+          checked={unemployedOnly === true}
+          onChange={(next) => onUnemployedOnlyChange?.(next)}
+        />
       </>
     ) : null;
   // My Staff offers no filter surface and passes no filter callbacks:
@@ -1072,7 +1080,7 @@ export function StaffSearchResultsPanel({
             </Link>
           }
         >
-          Choose your managed club in My Club before reviewing your staff.
+          Choose your managed club before reviewing your staff.
         </EmptyState>
       </Panel>
     );
@@ -1165,29 +1173,30 @@ export function StaffSearchResultsPanel({
     );
   return (
     <Panel
-      actions={
-        scope === "my-staff" ? (
-          <MyStaffCaBoost
-            pending={boostContextIsCurrent && boost.isPending}
-            disabled={
-              boostContextIsCurrent && boost.data?.recoveryRequired === true
-            }
-            error={boostContextIsCurrent ? boost.error : null}
-            onBoost={(onProgress) =>
-              boost.mutateAsync({
-                snapshotId: activeSnapshotId ?? 0,
-                onProgress,
-              })
-            }
-            onOpenConfirmation={boost.reset}
-            fallbackFocusTo={() => boostOutcomeRef.current}
-          />
-        ) : undefined
-      }
       flush
       className="flex min-h-0 flex-1 flex-col"
       contentClassName="flex min-h-0 flex-1 flex-col"
     >
+      {scope === "my-staff" && actionsHost
+        ? createPortal(
+            <MyStaffCaBoost
+              pending={boostContextIsCurrent && boost.isPending}
+              disabled={
+                boostContextIsCurrent && boost.data?.recoveryRequired === true
+              }
+              error={boostContextIsCurrent ? boost.error : null}
+              onBoost={(onProgress) =>
+                boost.mutateAsync({
+                  snapshotId: activeSnapshotId ?? 0,
+                  onProgress,
+                })
+              }
+              onOpenConfirmation={boost.reset}
+              fallbackFocusTo={() => boostOutcomeRef.current}
+            />,
+            actionsHost,
+          )
+        : null}
       <div
         ref={boostOutcomeRef}
         data-testid="staff-boost-outcome"

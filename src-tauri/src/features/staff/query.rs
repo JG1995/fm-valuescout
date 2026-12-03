@@ -605,11 +605,10 @@ fn plan_staff_query(
                 binds.len()
             ));
         }
-        if unemployed_only {
-            // The shortlist holds no job: a person is unemployed when the snapshot has no
-            // club for them.
-            where_sql.push_str(" AND staff.club IS NULL");
-        }
+    }
+    if unemployed_only {
+        // A person is unemployed when the snapshot has no club for them.
+        where_sql.push_str(" AND staff.club IS NULL");
     }
     if let Some(compiled) = compiled {
         if !compiled.sql.is_empty() {
@@ -1174,6 +1173,35 @@ mod tests {
         )
         .expect("case-insensitive job filter");
         assert_eq!(case_insensitive.total, 2);
+    }
+
+    #[test]
+    fn unemployed_only_filters_search_without_the_shortlist() {
+        let conn = open();
+        seed(&conn, false);
+        conn.execute(
+            "UPDATE staff SET club = NULL WHERE snapshot_id = 1 AND uid = 2",
+            [],
+        )
+        .expect("seed unemployed staff");
+
+        let unemployed = list_staff(
+            &conn,
+            StaffScope::Search,
+            0,
+            50,
+            SortField::Name,
+            SortDir::Asc,
+            None,
+            false,
+            None,
+            true,
+            &[],
+        )
+        .expect("unemployed staff");
+
+        assert_eq!(unemployed.total, 1);
+        assert_eq!(unemployed.staff[0].uid, 2);
     }
 
     #[test]

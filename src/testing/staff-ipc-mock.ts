@@ -864,7 +864,10 @@ function buildStaffPage(args: unknown): StaffPage {
       preferredJobOptions,
     };
   }
-  const source = overrideStaff ?? defaultStaff();
+  // As in the backend, Only unemployed applies with or without the shortlist.
+  const source = (overrideStaff ?? defaultStaff()).filter(
+    (staff) => !unemployedOnly || staff.club === null,
+  );
   const filtered =
     parsed.filters.length === 0
       ? source

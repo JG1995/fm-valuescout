@@ -10,7 +10,7 @@ import {
   useLocation,
   useRouter,
 } from "@tanstack/react-router";
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { playerResultContextMutationKey } from "@/components/player-table/player-result-context";
 import { TableSkeleton } from "@/components/ui/skeleton/skeleton";
 import { managedClubKeys } from "@/features/managed-club/api/managed-club-keys";
@@ -429,16 +429,20 @@ function MyStaffContent() {
 
   const onMyStaffBoostSuccess = () =>
     queryClient.invalidateQueries({ queryKey: snapshotKeys.all });
+  const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
 
   return (
     <>
-      <header className="flex flex-col items-start gap-2">
-        <h1 className="text-headline-md text-on-surface">My Staff</h1>
-        {managedClub?.clubName ? (
-          <p className="text-body-sm text-on-surface-variant">
-            Managed club: {managedClub.clubName}
-          </p>
-        ) : null}
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col items-start gap-2">
+          <h1 className="text-headline-md text-on-surface">My Staff</h1>
+          {managedClub?.clubName ? (
+            <p className="text-body-sm text-on-surface-variant">
+              Managed club: {managedClub.clubName}
+            </p>
+          ) : null}
+        </div>
+        <div ref={setActionsHost} />
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<StaffFallback />}>
@@ -451,6 +455,7 @@ function MyStaffContent() {
             filterCombine="and"
             onSortChange={onMyStaffSortChange}
             onBoostSuccess={onMyStaffBoostSuccess}
+            actionsHost={actionsHost}
             onRowActivate={(staff) =>
               router.history.push(`/staff/${staff.uid}`)
             }
