@@ -316,7 +316,7 @@ function SlotOption({
 
 function Detail({ children }: { children: React.ReactNode }) {
   return (
-    <span className="block pt-0.5 text-[11px] text-on-surface-variant">
+    <span className="block pt-0.5 text-[12px] text-on-surface-variant">
       {children}
     </span>
   );

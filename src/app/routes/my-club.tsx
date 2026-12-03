@@ -13,6 +13,7 @@ import {
   ManagedClubLogo,
   ManagedClubSetup,
 } from "@/app/components/managed-club-setup";
+import { slotSearchFilters } from "@/app/slot-search-filters";
 import { playerResultContextMutationKey } from "@/components/player-table/player-result-context";
 import { Button } from "@/components/ui/button/button";
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
@@ -48,9 +49,18 @@ import { plannerUnassignedPlayersQueryOptions } from "@/features/planner/api/pla
 import { PlannerDepthMatrix } from "@/features/planner/components/planner-depth-matrix";
 import { PlannerTacticEditor } from "@/features/planner/components/planner-tactic-editor";
 import { TacticContextBoundary } from "@/features/planner/components/tactic-context-boundary";
+import type { PlannerTactic } from "@/features/planner/types/tactic";
 import { playerKeys } from "@/features/player-profile/api/player-keys";
 import { searchKeys } from "@/features/search/api/search-keys";
 import { RecruitmentFilterEditor } from "@/features/search/components/recruitment-filter-editor";
+import {
+  DEFAULT_SEARCH_SORT_FIELD,
+  defaultDirForSortField,
+  isSearchSortField,
+} from "@/features/search/types/search-sort";
+import { withRecruitingDefaults } from "@/features/search/utils/recruiting-defaults";
+import { SEARCH_TABLE_GROUPS } from "@/features/search/utils/search-table-groups";
+import { searchFiltersForUrl } from "@/features/search/utils/search-url-search";
 import { currentSnapshotQueryOptions } from "@/features/snapshot/api/current-snapshot-query-options";
 import { savesQueryOptions } from "@/features/snapshot/api/saves-query-options";
 import { snapshotKeys } from "@/features/snapshot/api/snapshot-keys";
@@ -95,7 +105,7 @@ import { TrainingWorkspace } from "@/features/training/components/training-works
 import { useIsRefetchingInvalidated } from "@/lib/use-is-refetching-invalidated";
 import { warmQuery } from "@/lib/warm-query";
 import { usePlayerTableStore } from "@/stores/use-player-table-store";
-import { isValidTacticLaneId } from "@/utils/tactic-ids";
+import { isValidTacticLaneId, tacticColumnId } from "@/utils/tactic-ids";
 
 export const MY_CLUB_WORKSPACES = [
   "squad",
@@ -104,6 +114,14 @@ export const MY_CLUB_WORKSPACES = [
   "training",
 ] as const;
 export type MyClubWorkspace = (typeof MY_CLUB_WORKSPACES)[number];
+
+/** Each workspace's page heading, which is its navigation label. */
+const WORKSPACE_TITLES: Record<MyClubWorkspace, string> = {
+  squad: "Squad",
+  planner: "Planner",
+  tactic: "Tactic",
+  training: "Training",
+};
 
 export function parseMyClubWorkspace(raw: unknown): MyClubWorkspace | null {
   return typeof raw === "string" && isMyClubWorkspace(raw) ? raw : null;
@@ -560,6 +578,40 @@ function MyClubPageContent() {
   const { view } = search;
   const { sort: squadSort, dir: squadDir } = squadSortForSearch(search);
   const navigate = Route.useNavigate();
+  // Search opens on a slot's signings: the players its positions let it score,
+  // its recruitment filters, and the recruiting defaults, best fit first.
+  const findSignings = (tactic: PlannerTactic, laneId: string) => {
+    const lane = tactic.lanes.find((candidate) => candidate.laneId === laneId);
+    if (!lane) {
+      return;
+    }
+    const slot = slotSearchFilters(lane);
+    const { rules } = withRecruitingDefaults({
+      rules: slot.rules,
+      combine: "and",
+      realisticAvailable: true,
+    });
+    const roleScore = tacticColumnId("current", laneId);
+    const sort = isSearchSortField(roleScore)
+      ? roleScore
+      : DEFAULT_SEARCH_SORT_FIELD;
+    // The URL only keeps a tactic sort whose column is already shown.
+    addColumns(
+      "search",
+      [...rules.map((rule) => rule.field), sort],
+      SEARCH_TABLE_GROUPS,
+    );
+    void navigate({
+      to: "/search",
+      search: {
+        sort,
+        dir: defaultDirForSortField(sort),
+        filters: searchFiltersForUrl(rules),
+        combine: "and",
+        comparison: slot.comparison === "own" ? undefined : slot.comparison,
+      },
+    });
+  };
   const requestedWorkspace = parseMyClubWorkspace(view);
   const activeWorkspace = requestedWorkspace ?? "squad";
   // Workspaces mount on their first visit and stay mounted, so drafts survive.
@@ -620,11 +672,85 @@ function MyClubPageContent() {
     },
     [navigate],
   );
+  const squadPanelKey = snapshot
+    ? `${activeSave?.id}:${activeSave?.contextToken}:${snapshot.id}:${snapshot.saveId}:${managedClub.clubName}:${managedClub.status}`
+    : "";
+  // The once-a-season boosts sit in the page header, so the squad table keeps
+  // the row they used to take. They mount with the squad they act on.
+  const squadActions =
+    snapshot &&
+    visitedWorkspaces.has("squad") &&
+    managedClub.clubName &&
+    !isSquadResultBlocked ? (
+      <fieldset
+        key={squadPanelKey}
+        hidden={activeWorkspace !== "squad"}
+        className="m-0 flex min-w-0 flex-wrap justify-end gap-2 border-0 p-0"
+      >
+        <legend className="sr-only">Squad actions</legend>
+        <SquadCurrentAbilityBoost
+          key={`current-ability-${snapshot.id}`}
+          pending={
+            squadCurrentAbilityBoostContextIsCurrent &&
+            squadCurrentAbilityBoost.isPending
+          }
+          disabled={squadBoostPending || squadBoostRecoveryRequired}
+          error={
+            squadCurrentAbilityBoostContextIsCurrent
+              ? (squadCurrentAbilityBoost.error ?? null)
+              : null
+          }
+          onBoost={(onProgress) =>
+            squadCurrentAbilityBoost.mutateAsync({
+              snapshotId: snapshot.id,
+              onProgress,
+            })
+          }
+          onOpenConfirmation={() => {
+            squadCurrentAbilityBoost.reset();
+            setLatestSquadBoostAction("currentAbility");
+          }}
+          onConfirmationChange={(open) =>
+            setOpenSquadBoostAction(open ? "currentAbility" : null)
+          }
+          fallbackFocusTo={() => squadBoostFeedbackRef.current}
+        />
+        <SquadWonderkidMentalityBoost
+          key={`wonderkid-mentality-${snapshot.id}`}
+          pending={
+            squadWonderkidMentalityBoostContextIsCurrent &&
+            squadWonderkidMentalityBoost.isPending
+          }
+          disabled={squadBoostPending || squadBoostRecoveryRequired}
+          error={
+            squadWonderkidMentalityBoostContextIsCurrent
+              ? (squadWonderkidMentalityBoost.error ?? null)
+              : null
+          }
+          onBoost={(onProgress) =>
+            squadWonderkidMentalityBoost.mutateAsync({
+              snapshotId: snapshot.id,
+              onProgress,
+            })
+          }
+          onOpenConfirmation={() => {
+            squadWonderkidMentalityBoost.reset();
+            setLatestSquadBoostAction("wonderkidMentality");
+          }}
+          onConfirmationChange={(open) =>
+            setOpenSquadBoostAction(open ? "wonderkidMentality" : null)
+          }
+          fallbackFocusTo={() => squadBoostFeedbackRef.current}
+        />
+      </fieldset>
+    ) : null;
   const myClubHeader = (
     <header className="flex flex-col items-start gap-2">
       <div className="flex w-full flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 flex-wrap items-center gap-4">
-          <h1 className="text-headline-md text-on-surface">My Club</h1>
+          <h1 className="text-headline-md text-on-surface">
+            {WORKSPACE_TITLES[activeWorkspace]}
+          </h1>
           {managedClub.clubName ? (
             <p className="flex min-w-0 items-center gap-2 text-body-sm text-on-surface-variant">
               <ManagedClubLogo
@@ -637,26 +763,29 @@ function MyClubPageContent() {
             </p>
           ) : null}
         </div>
-        <div className="min-w-0" id="managed-club">
-          {snapshot ? (
-            <ManagedClubSetup
-              action={
-                activeClubDnaContext ? (
-                  <ClubDnaDefinition
-                    key={`${activeClubDnaContext.saveId}:${activeClubDnaContext.contextToken}`}
-                    context={activeClubDnaContext}
-                    available={clubDnaAvailable}
-                    onSaved={onClubDnaSaved}
-                    onRemoved={onClubDnaRemoved}
-                  />
-                ) : (
-                  <Button variant="secondary" disabled>
-                    Define DNA
-                  </Button>
-                )
-              }
-            />
-          ) : null}
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {squadActions}
+          <div className="min-w-0" id="managed-club">
+            {snapshot ? (
+              <ManagedClubSetup
+                action={
+                  activeClubDnaContext ? (
+                    <ClubDnaDefinition
+                      key={`${activeClubDnaContext.saveId}:${activeClubDnaContext.contextToken}`}
+                      context={activeClubDnaContext}
+                      available={clubDnaAvailable}
+                      onSaved={onClubDnaSaved}
+                      onRemoved={onClubDnaRemoved}
+                    />
+                  ) : (
+                    <Button variant="secondary" disabled>
+                      Define DNA
+                    </Button>
+                  )
+                }
+              />
+            ) : null}
+          </div>
         </div>
       </div>
     </header>
@@ -694,7 +823,7 @@ function MyClubPageContent() {
               </Panel>
             ) : (
               <SquadOverviewPanel
-                key={`${activeSave?.id}:${activeSave?.contextToken}:${snapshot.id}:${snapshot.saveId}:${managedClub.clubName}:${managedClub.status}`}
+                key={squadPanelKey}
                 identityGraphics={squadIdentityGraphics}
                 pageContext={squadPageContext(
                   activeSave,
@@ -703,67 +832,6 @@ function MyClubPageContent() {
                 )}
                 feedback={squadBoostFeedback}
                 feedbackRef={squadBoostFeedbackRef}
-                actions={
-                  <fieldset className="m-0 flex min-w-0 flex-wrap justify-end gap-2 border-0 p-0">
-                    <legend className="sr-only">Squad actions</legend>
-                    <SquadCurrentAbilityBoost
-                      key={`current-ability-${snapshot.id}`}
-                      pending={
-                        squadCurrentAbilityBoostContextIsCurrent &&
-                        squadCurrentAbilityBoost.isPending
-                      }
-                      disabled={squadBoostPending || squadBoostRecoveryRequired}
-                      error={
-                        squadCurrentAbilityBoostContextIsCurrent
-                          ? (squadCurrentAbilityBoost.error ?? null)
-                          : null
-                      }
-                      onBoost={(onProgress) =>
-                        squadCurrentAbilityBoost.mutateAsync({
-                          snapshotId: snapshot.id,
-                          onProgress,
-                        })
-                      }
-                      onOpenConfirmation={() => {
-                        squadCurrentAbilityBoost.reset();
-                        setLatestSquadBoostAction("currentAbility");
-                      }}
-                      onConfirmationChange={(open) =>
-                        setOpenSquadBoostAction(open ? "currentAbility" : null)
-                      }
-                      fallbackFocusTo={() => squadBoostFeedbackRef.current}
-                    />
-                    <SquadWonderkidMentalityBoost
-                      key={`wonderkid-mentality-${snapshot.id}`}
-                      pending={
-                        squadWonderkidMentalityBoostContextIsCurrent &&
-                        squadWonderkidMentalityBoost.isPending
-                      }
-                      disabled={squadBoostPending || squadBoostRecoveryRequired}
-                      error={
-                        squadWonderkidMentalityBoostContextIsCurrent
-                          ? (squadWonderkidMentalityBoost.error ?? null)
-                          : null
-                      }
-                      onBoost={(onProgress) =>
-                        squadWonderkidMentalityBoost.mutateAsync({
-                          snapshotId: snapshot.id,
-                          onProgress,
-                        })
-                      }
-                      onOpenConfirmation={() => {
-                        squadWonderkidMentalityBoost.reset();
-                        setLatestSquadBoostAction("wonderkidMentality");
-                      }}
-                      onConfirmationChange={(open) =>
-                        setOpenSquadBoostAction(
-                          open ? "wonderkidMentality" : null,
-                        )
-                      }
-                      fallbackFocusTo={() => squadBoostFeedbackRef.current}
-                    />
-                  </fieldset>
-                }
                 sortBy={squadSort}
                 sortDir={squadDir}
                 onSortChange={onSquadSortChange}
@@ -771,7 +839,7 @@ function MyClubPageContent() {
             )
           ) : (
             <ChooseManagedClub title="Squad">
-              Choose your managed club in My Club before reviewing your squad.
+              Choose your managed club before reviewing your squad.
             </ChooseManagedClub>
           )}
         </div>
@@ -821,6 +889,7 @@ function MyClubPageContent() {
                       depth={depth}
                       tactic={tactic}
                       options={options}
+                      onFindSignings={(laneId) => findSignings(tactic, laneId)}
                       actions={
                         youthXiContext ? (
                           <YouthXiAction
@@ -914,7 +983,7 @@ function MyClubPageContent() {
         <div className="flex min-h-0 flex-1 flex-col">
           {!managedClub.clubName ? (
             <ChooseManagedClub title="Training">
-              Choose your managed club in My Club before planning training.
+              Choose your managed club before planning training.
             </ChooseManagedClub>
           ) : isSquadResultBlocked ? (
             <Panel
@@ -928,6 +997,8 @@ function MyClubPageContent() {
             <TrainingWorkspace
               key={`${snapshot.id}:${managedClub.clubName}`}
               activeSaveId={snapshot.saveId}
+              snapshotId={snapshot.id}
+              clubName={managedClub.clubName}
               disabled={squadBoostPending}
               onDevelopmentChanged={() => {
                 // Squad's Suggested Training and the board's development marks
@@ -946,13 +1017,15 @@ function MyClubPageContent() {
 }
 
 function MyClubPage() {
+  const title =
+    WORKSPACE_TITLES[parseMyClubWorkspace(Route.useSearch().view) ?? "squad"];
   return (
     <Suspense
       fallback={
         <div className="space-y-gutter">
-          <h1 className="text-headline-md text-on-surface">My Club</h1>
+          <h1 className="text-headline-md text-on-surface">{title}</h1>
           <div className="flex min-h-40 items-center justify-center rounded-lg border border-outline-variant bg-surface-container text-body-md text-on-surface-variant">
-            Loading My Club…
+            Loading {title}…
           </div>
         </div>
       }

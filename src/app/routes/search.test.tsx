@@ -2086,6 +2086,29 @@ describe("search route", () => {
     });
   });
 
+  it("returns focus to the opened player's row on Back", async () => {
+    const user = userEvent.setup();
+    await resolveLoadDataIpcMock();
+    setSearchPlayersOverride([
+      playerNamed("High CA", 180),
+      playerNamed("Low CA", 100),
+    ]);
+    const { router } = renderSearchRoute();
+
+    const opened = (await screen.findByText("Low CA")).closest("tr");
+    if (!opened) throw new Error("Expected the player's row");
+    await user.click(opened);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toMatch(/^\/players\//),
+    );
+
+    router.history.back();
+
+    await waitFor(() =>
+      expect(screen.getByText("Low CA").closest("tr")).toHaveFocus(),
+    );
+  });
+
   it("navigates to /players/$uid when Enter is pressed on a focused results row", async () => {
     const user = userEvent.setup();
     await resolveLoadDataIpcMock();
@@ -4085,8 +4108,8 @@ describe("search route", () => {
             field: "potential_role.inside_forward_ip",
           }),
           expect.objectContaining({ field: "height" }),
-          // Without a managed club, the age limit is the only default.
-          expect.objectContaining({ field: "age", op: "lte", value: 28 }),
+          // A saved filter applies its own rules and nothing more; only a
+          // tactic slot adds the recruiting defaults.
         ],
       });
 
@@ -4150,11 +4173,33 @@ describe("search route", () => {
         within(dialog).getByRole("button", { name: "Teen prospects" }),
       ).toBeInTheDocument();
 
+      // A deleted filter stays in its place until the panel closes, so the
+      // delete can be taken back.
       await user.click(
         within(dialog).getByRole("button", { name: "Delete Teen prospects" }),
       );
-      expect(useSavedFiltersStore.getState().savedFilters).toEqual([]);
-      expect(within(dialog).getByText("No saved filters")).toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole("button", { name: "Teen prospects" }),
+      ).toBeNull();
+      const restore = within(dialog).getByRole("button", {
+        name: "Restore Teen prospects",
+      });
+      expect(restore).toHaveFocus();
+      await user.click(restore);
+      expect(
+        within(dialog).getByRole("button", { name: "Teen prospects" }),
+      ).toHaveFocus();
+
+      await user.click(
+        within(dialog).getByRole("button", { name: "Delete Teen prospects" }),
+      );
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(useSavedFiltersStore.getState().savedFilters).toEqual([]),
+      );
+      expect(
+        within(await openSavedFilters(user)).getByText("No saved filters"),
+      ).toBeInTheDocument();
     });
 
     it("applies a tactic slot's positions, recruitment filters, and recruiting defaults, ranked among the slot's two families", async () => {
@@ -4389,6 +4434,14 @@ describe("search route", () => {
         ).toBeNull();
       });
       expect(await screen.findByText("Low CA")).toBeInTheDocument();
+
+      // Clear all is its own history entry, so Back brings the filters back.
+      router.history.back();
+      await waitFor(() => {
+        expect(router.state.location.search.filters).toEqual([
+          expect.objectContaining({ field: "pa" }),
+        ]);
+      });
     });
 
     it("hosts the comparison select in the toolbar dataset slot", async () => {

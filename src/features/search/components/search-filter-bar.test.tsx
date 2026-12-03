@@ -28,6 +28,7 @@ function renderBar({ rules = [] }: { rules?: FilterRule[] } = {}) {
       combine="and"
       onApply={onApply}
       onRulesChange={onRulesChange}
+      onClearAll={() => onRulesChange([])}
       comparison="own"
     />,
   );

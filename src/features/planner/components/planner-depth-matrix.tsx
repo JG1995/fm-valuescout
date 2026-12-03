@@ -120,6 +120,7 @@ export function PlannerDepthMatrix({
   options,
   activeSaveId,
   actions,
+  onFindSignings,
 }: {
   depth: PlannerDepth;
   tactic: PlannerDepth["tactic"];
@@ -127,6 +128,8 @@ export function PlannerDepthMatrix({
   activeSaveId: number;
   /** Further read-only views the page adds beside Best role fit. */
   actions?: ReactNode;
+  /** Opens Search on players to sign for a slot. */
+  onFindSignings?: (laneId: string) => void;
 }) {
   const [picker, setPicker] = useState<PlannerSlotTarget | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -491,6 +494,9 @@ export function PlannerDepthMatrix({
           teamLabels={teamLabels}
           onClose={closePicker}
           onMutationError={setPickerError}
+          onFindSignings={
+            onFindSignings ? () => onFindSignings(picker.laneId) : undefined
+          }
         />
       ) : null}
       <PlannerRoleReferenceModal

@@ -95,6 +95,7 @@ export function AcademyAddPlayersModal({
   return (
     <Modal
       open={open}
+      dismissOnBackdrop
       title={`Add players to Class of ${academyClassYear}`}
       onClose={() => {
         if (!assign.isPending) {

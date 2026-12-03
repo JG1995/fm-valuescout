@@ -325,7 +325,7 @@ describe("academy route", () => {
     ).toHaveTextContent("—");
     expect(
       within(outcomes).getByTestId("academy-stat-sale-income"),
-    ).toHaveTextContent("€0");
+    ).toHaveTextContent("£0");
     expect(
       within(outcomes).getByTestId("academy-stat-goals"),
     ).toHaveTextContent("—");
@@ -374,7 +374,7 @@ describe("academy route", () => {
       name: "Open Class of 2026",
     });
     await waitFor(() => expect(card).toHaveTextContent("1 graduate"));
-    expect(card).toHaveTextContent("€120k sale income");
+    expect(card).toHaveTextContent("£120k sale income");
   });
 
   it("renders nullable career columns and applies the exact graduation rule", async () => {
@@ -1082,7 +1082,7 @@ describe("academy route", () => {
       }),
     ).toBeNull();
     await user.type(
-      within(dialog).getByRole("spinbutton", { name: "Sale fee (€)" }),
+      within(dialog).getByRole("spinbutton", { name: "Sale fee (£)" }),
       "250000",
     );
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));
@@ -1090,7 +1090,7 @@ describe("academy route", () => {
     expect(
       await within(
         screen.getByRole("row", { name: /^Moved prospect Sold to Other FC/ }),
-      ).findByText("€250k"),
+      ).findByText("£250k"),
     ).toBeInTheDocument();
   });
 
@@ -1174,7 +1174,7 @@ describe("academy route", () => {
       await within(dialog).findByRole("option", { name: "Rovers FC" }),
     );
     const fee = within(dialog).getByRole("spinbutton", {
-      name: "Sale fee (€)",
+      name: "Sale fee (£)",
     });
     await user.type(fee, "1250000");
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));
@@ -1185,7 +1185,7 @@ describe("academy route", () => {
         screen.getByRole("row", {
           name: /^Club prospect Sold to Rovers FC/,
         }),
-      ).getByText("€1.3M"),
+      ).getByText("£1.3M"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 3, name: "Sold (1)" }),
@@ -1263,7 +1263,7 @@ describe("academy route", () => {
       "Rovers FC",
     );
     await user.type(
-      within(dialog).getByRole("spinbutton", { name: "Sale fee (€)" }),
+      within(dialog).getByRole("spinbutton", { name: "Sale fee (£)" }),
       "1000000",
     );
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));

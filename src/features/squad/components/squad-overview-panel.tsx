@@ -182,7 +182,7 @@ function SquadIdentityCell({
           {name ?? "…"}
         </span>
         {name !== undefined ? (
-          <span className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-on-surface-variant">
+          <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-on-surface-variant">
             <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
               {crest}
             </span>

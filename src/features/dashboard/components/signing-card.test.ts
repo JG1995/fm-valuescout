@@ -21,14 +21,14 @@ const recommendation: DashboardRecommendation = {
 describe("signingValueLine", () => {
   it("dates Moneyball minutes borrowed from a kept snapshot", () => {
     expect(signingValueLine(recommendation, "moneyball")).toBe(
-      "€12.5M · 1,240 min",
+      "£12.5M · 1,240 min",
     );
     expect(
       signingValueLine(
         { ...recommendation, borrowedStatsDate: "2026-05-20" },
         "moneyball",
       ),
-    ).toBe("€12.5M · 1,240 min as of 20 May 2026");
-    expect(signingValueLine(recommendation, "general")).toBe("€12.5M");
+    ).toBe("£12.5M · 1,240 min as of 20 May 2026");
+    expect(signingValueLine(recommendation, "general")).toBe("£12.5M");
   });
 });

@@ -18,6 +18,10 @@ import {
   setTrainingBasis,
   trainingKeys,
 } from "../api/fm-training";
+import {
+  useTrainingExclusions,
+  useUnticked,
+} from "../stores/use-training-exclusions";
 import type {
   FmTrainingPlayer,
   FmTrainingResult,
@@ -154,10 +158,16 @@ function changeDevelopment(change: DevelopmentChange) {
  */
 export function TrainingWorkspace({
   activeSaveId,
+  snapshotId,
+  clubName,
   disabled,
   onDevelopmentChanged,
 }: {
   activeSaveId: number;
+  /** The current snapshot, which a Load Data replaces. */
+  snapshotId: number;
+  /** The managed club whose squad the workspace lists. */
+  clubName: string;
   /** Another change to the squad is running. */
   disabled: boolean;
   /**
@@ -168,7 +178,11 @@ export function TrainingWorkspace({
 }) {
   const [filterId, setFilterId] = useState("all");
   const [slotGroupId, setSlotGroupId] = useState<string | null>(null);
-  const [unticked, setUnticked] = useState<ReadonlySet<number>>(new Set());
+  // The unticked players outlast the workspace, but only in the save, snapshot,
+  // and managed club they were unticked in.
+  const context = `${activeSaveId}:${snapshotId}:${clubName}`;
+  const unticked = useUnticked(context);
+  const updateUnticked = useTrainingExclusions((state) => state.updateUnticked);
   const [confirming, setConfirming] = useState(false);
   const unavailableId = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -226,7 +240,7 @@ export function TrainingWorkspace({
   }, [someTicked]);
 
   const toggle = (playerUid: number) =>
-    setUnticked((previous) => {
+    updateUnticked(context, (previous) => {
       const next = new Set(previous);
       if (!next.delete(playerUid)) {
         next.add(playerUid);
@@ -234,7 +248,7 @@ export function TrainingWorkspace({
       return next;
     });
   const toggleListed = () =>
-    setUnticked((previous) => {
+    updateUnticked(context, (previous) => {
       const next = new Set(previous);
       for (const player of listed) {
         if (allTicked) {
@@ -596,13 +610,13 @@ function TrainingRow({
               ) : null}
             </span>
             {notes.length > 0 ? (
-              <span className="block pt-0.5 text-[11px] text-on-surface-variant">
+              <span className="block pt-0.5 text-[12px] text-on-surface-variant">
                 {notes.join(" · ")}
               </span>
             ) : null}
             {away && slot?.learning ? (
               // Familiarity grows only where the in-possession role is trained.
-              <span className="block pt-0.5 text-[11px] text-warning">
+              <span className="block pt-0.5 text-[12px] text-warning">
                 {`Plays ${placement(slot)} and stops learning ${slot.learning.position} (${slot.learning.familiarity} of 20)`}
               </span>
             ) : null}

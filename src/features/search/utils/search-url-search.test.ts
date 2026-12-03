@@ -134,7 +134,7 @@ describe("search URL search params", () => {
         op: "lte",
         value: { type: "integer", value: 5_000_000 },
       }),
-    ).toBe("Value ≤ €5M");
+    ).toBe("Value ≤ £5M");
     expect(
       formatFilterTagLabel({
         id: "wage",
@@ -142,7 +142,7 @@ describe("search URL search params", () => {
         op: "between",
         value: { type: "range", value: [20_000, 45_000] },
       }),
-    ).toBe("Wage €20k–€45k");
+    ).toBe("Wage £20k–£45k");
   });
 
   it("names Role Score and Moneyball Score chips apart", () => {

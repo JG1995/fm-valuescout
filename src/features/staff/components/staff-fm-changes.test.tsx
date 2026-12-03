@@ -156,7 +156,7 @@ describe("Apply staff changes in FM", () => {
       name: "Old Assistant",
     });
     expect(sack.closest("tr")).toHaveTextContent(
-      "SackFirst Team Assistant ManagerLeaves the club€4k a week",
+      "SackFirst Team Assistant ManagerLeaves the club£4k a week",
     );
     expect(row(dialog, "Second Assistant")).toHaveTextContent(
       "New jobFirst Team Assistant ManagerU21 Assistant Manager",
@@ -190,7 +190,7 @@ describe("Apply staff changes in FM", () => {
     ).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "Better Assistant: Assistant Manager, First team, €9k a week",
+        "Better Assistant: Assistant Manager, First team, £9k a week",
       ),
     ).toBeInTheDocument();
     expect(

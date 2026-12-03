@@ -164,6 +164,9 @@ function DashboardPage() {
   const defaultMode = useMoneyballPreferences(
     (state) => state.defaultAnalysisView,
   );
+  const rememberMode = useMoneyballPreferences(
+    (state) => state.setDefaultAnalysisView,
+  );
   const mode = search.mode ?? defaultMode;
   const { data: snapshot } = useSuspenseQuery(currentSnapshotQueryOptions);
   const { data: managedClub } = useSuspenseQuery(managedClubQueryOptions);
@@ -239,7 +242,7 @@ function DashboardPage() {
           <p className="max-w-prose pb-4 text-body-md text-on-surface-variant">
             {managedClub.status === "missing"
               ? "Load Data from the save where you manage this club, or choose another club."
-              : "Choose the club you manage. You can change it later in My Club."}
+              : "Choose the club you manage. You can change it later on the Squad page."}
           </p>
           <ManagedClubSetup />
         </Panel>
@@ -269,12 +272,13 @@ function DashboardPage() {
           key={`${context.saveId}:${context.contextToken}:${context.snapshotId}:${context.clubName}`}
           context={context}
           mode={mode}
-          onModeChange={(nextMode) =>
+          onModeChange={(nextMode) => {
+            rememberMode(nextMode);
             void navigate({
               search: (previous) => ({ ...previous, mode: nextMode }),
               replace: true,
-            })
-          }
+            });
+          }}
           seasonStats={search.stats !== false}
           onSeasonStatsChange={(on) =>
             void navigate({

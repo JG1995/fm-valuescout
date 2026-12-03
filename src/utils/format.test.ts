@@ -66,10 +66,10 @@ describe("formatPreferredFoot", () => {
 
 describe("formatMoney", () => {
   it.each([
-    [750, "€750"],
-    [900_000, "€900k"],
-    [12_500_000, "€12.5M"],
-    [120_000_000, "€120M"],
+    [750, "£750"],
+    [900_000, "£900k"],
+    [12_500_000, "£12.5M"],
+    [120_000_000, "£120M"],
   ])("renders %s as %s", (value, expected) => {
     expect(formatMoney(value)).toBe(expected);
   });

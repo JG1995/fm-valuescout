@@ -931,7 +931,9 @@ fn validate_member_outcome(
             let sale_fee_eur = input
                 .sale_fee_eur
                 .filter(|value| *value >= 0)
-                .ok_or_else(|| "Sale outcomes require a non-negative whole-euro fee".to_string())?;
+                .ok_or_else(|| {
+                    "Sale outcomes require a non-negative whole-pound fee".to_string()
+                })?;
             Ok(AcademyMemberOutcome {
                 status: AcademyMemberOutcomeStatus::Sold,
                 buying_club: Some(buying_club),
@@ -2346,7 +2348,7 @@ mod tests {
         assert_eq!(invalid_sale, "Sale outcomes require a buying club");
         assert_eq!(
             negative_fee,
-            "Sale outcomes require a non-negative whole-euro fee"
+            "Sale outcomes require a non-negative whole-pound fee"
         );
         assert_eq!(
             released_with_sale_data,

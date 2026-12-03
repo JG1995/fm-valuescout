@@ -49,7 +49,7 @@ describe("shared table cells", () => {
       },
     };
 
-    expect(formatPlayerDynamicCell(row, "wage")).toBe("€45k");
+    expect(formatPlayerDynamicCell(row, "wage")).toBe("£45k");
     expect(formatPlayerDynamicCell(row, "transfer_listed")).toBe("Yes");
     expect(formatPlayerDynamicCell(row, "on_loan")).toBe("No");
     expect(formatPlayerDynamicCell(row, "preferred_foot")).toBe("Left");
@@ -94,7 +94,7 @@ describe("shared table cells", () => {
         numeric: true,
       });
       expect(formatPlayerBasicCell(row, "value")).toEqual({
-        text: "€2.5M",
+        text: "£2.5M",
         numeric: true,
       });
     });

@@ -1,6 +1,6 @@
 import {
   BadgeCheck,
-  BadgeEuro,
+  BadgePoundSterling,
   CircleMinus,
   Goal,
   GraduationCap,
@@ -69,7 +69,7 @@ export function AcademyStatistics({
         status === "ready" && statistics.saleFeeEur === null
           ? "Unavailable while details load."
           : "Sale fees you recorded.",
-      icon: BadgeEuro,
+      icon: BadgePoundSterling,
     },
     {
       id: "released-players",

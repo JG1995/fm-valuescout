@@ -274,10 +274,21 @@ function SigningsEmptyState({
       <EmptyState
         icon={UserRoundSearch}
         title="No realistic signings to compare"
+        action={
+          mode === "moneyball" ? undefined : (
+            <Link
+              to="/my-club"
+              hash="managed-club"
+              className="inline-flex h-8 items-center rounded-md border border-outline px-4 text-label-lg text-on-surface transition-colors duration-150 ease-out hover:bg-surface-container-high"
+            >
+              Open Managed Club
+            </Link>
+          )
+        }
       >
         {mode === "moneyball"
           ? "None within your club's reach has season stats."
-          : "If that seems wrong, choose your club again in My Club."}
+          : "If that seems wrong, choose your club again."}
       </EmptyState>
     );
   }

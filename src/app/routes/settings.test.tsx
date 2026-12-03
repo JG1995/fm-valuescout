@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { academyKeys } from "@/features/academy/api/academy-keys";
 import { clubDnaKeys } from "@/features/club-dna/api/club-dna-keys";
 import {
@@ -18,7 +18,6 @@ import { savesQueryOptions } from "@/features/snapshot/api/saves-query-options";
 import { snapshotKeys } from "@/features/snapshot/api/snapshot-keys";
 import type { SaveSummary } from "@/features/snapshot/types/save";
 import { staffKeys } from "@/features/staff/api/staff-keys";
-import { useMoneyballPreferences } from "@/stores/use-moneyball-preferences";
 import {
   getManagedClubBoostIpcMockCalls,
   setManagedClubBoostError,
@@ -83,10 +82,6 @@ function holdIpcCommands(commands: string[]): (() => void)[] {
 }
 
 describe("Settings", () => {
-  beforeEach(() => {
-    useMoneyballPreferences.setState({ defaultAnalysisView: "general" });
-  });
-
   it("puts what a save needs first and the once-a-season boosts last", async () => {
     renderWithProviders({ initialEntries: ["/settings"] });
     await screen.findByRole("heading", { level: 1, name: "Settings" });
@@ -99,7 +94,6 @@ describe("Settings", () => {
       "Save data",
       "Bridge",
       "Graphics",
-      "Preferences",
       "All boosts",
       "Open-source notices",
     ]);
@@ -486,23 +480,6 @@ describe("Settings", () => {
       screen.getByRole("region", { name: "Save data" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Bridge" })).toBeInTheDocument();
-  });
-
-  it("sets the shared default player analysis view", async () => {
-    const user = userEvent.setup();
-    renderWithProviders({ initialEntries: ["/settings"] });
-
-    const control = await screen.findByRole("combobox", {
-      name: "Default player analysis view",
-    });
-    expect(control).toHaveValue("general");
-
-    await user.selectOptions(control, "moneyball");
-
-    expect(control).toHaveValue("moneyball");
-    expect(useMoneyballPreferences.getState().defaultAnalysisView).toBe(
-      "moneyball",
-    );
   });
 
   it("invalidates current-only products when deleting the current snapshot", async () => {

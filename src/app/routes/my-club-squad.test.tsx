@@ -645,7 +645,7 @@ describe("My Club route", () => {
     renderMyClubRoute({ initialEntry: "/my-club" });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Squad" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("No data loaded for this save"),
@@ -4903,6 +4903,37 @@ describe("My Club route", () => {
         name: `Find a player for ${KEEPER_POSITION}`,
       }),
     ).toBeInTheDocument();
+  });
+
+  it("opens Search on the signings for a slot from its picker", async () => {
+    const user = userEvent.setup();
+    await resolveLoadDataIpcMock();
+    setPlannerAvailableClubs([{ clubName: "Barcelona", clubUid: 1 }]);
+    const { router } = renderMyClubRoute();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Senior, Starter, IP: GK .* Empty/,
+      }),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Find signings",
+      }),
+    );
+
+    // The slot's positions, then the recruiting defaults, best fit first.
+    await waitFor(() => expect(router.state.location.pathname).toBe("/search"));
+    expect(router.state.location.search).toMatchObject({
+      sort: "tactic_current.goalkeeper",
+      dir: "desc",
+      combine: "and",
+      filters: [
+        expect.objectContaining({ field: "pos.GK", op: "gte", value: 12 }),
+        expect.objectContaining({ field: "realistic_signing" }),
+        expect.objectContaining({ field: "age", op: "lte", value: 28 }),
+      ],
+    });
   });
 
   it("searches null-score candidates and assigns the keyboard selection", async () => {

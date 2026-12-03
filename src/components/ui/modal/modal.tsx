@@ -14,6 +14,11 @@ type ModalProps = {
   children: ReactNode;
   footer?: ReactNode;
   variant?: ModalVariant;
+  /**
+   * Whether a click outside closes the dialog. Only informational dialogs do
+   * by default, so a stray click cannot discard a draft or answer a question.
+   */
+  dismissOnBackdrop?: boolean;
   className?: string;
   returnFocusTo?: HTMLElement | null;
   fallbackFocusTo?: () => HTMLElement | null;
@@ -36,6 +41,7 @@ export function Modal({
   children,
   footer,
   variant = "form",
+  dismissOnBackdrop = variant === "informational",
   className,
   returnFocusTo,
   fallbackFocusTo,
@@ -164,7 +170,7 @@ export function Modal({
   }
 
   const handleBackdropClick = () => {
-    if (variant !== "destructive") {
+    if (dismissOnBackdrop) {
       onCloseRef.current();
     }
   };

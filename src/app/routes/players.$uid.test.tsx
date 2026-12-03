@@ -202,6 +202,24 @@ describe("player profile route", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the next profile in the analysis view chosen last", async () => {
+    const user = userEvent.setup();
+    await resolveLoadDataIpcMock();
+    setGetPlayerOverride(fixturePlayerDetail());
+    setPlayerMoneyballOverride(fixturePlayerMoneyball());
+    renderProfileRoute("/players/42");
+
+    await user.click(await screen.findByRole("tab", { name: "Moneyball" }));
+    expect(useMoneyballPreferences.getState().defaultAnalysisView).toBe(
+      "moneyball",
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Attributes" }));
+    expect(useMoneyballPreferences.getState().defaultAnalysisView).toBe(
+      "general",
+    );
+  });
+
   it("labels Moneyball stats with the current snapshot's as-of date", async () => {
     await resolveLoadDataIpcMock();
     setMoneyballStatsGameDateIpcMock("2026-06-30");
@@ -3148,7 +3166,7 @@ describe("player profile route", () => {
       expect(within(rail).getByText("Right")).toBeInTheDocument();
       expect(within(rail).getByText("Transfer listed")).toBeInTheDocument();
       expect(within(rail).getByText("Market value")).toBeInTheDocument();
-      expect(within(rail).getByText("€12.5M")).toBeInTheDocument();
+      expect(within(rail).getByText("£12.5M")).toBeInTheDocument();
       expect(
         within(rail).getByRole("button", { name: "Modify Player" }),
       ).toBeInTheDocument();
@@ -3225,7 +3243,7 @@ describe("player profile route", () => {
           name: "Alex Scout",
         }),
       ).toBeInTheDocument();
-      expect(within(rail).getByText("€12.5M")).toBeInTheDocument();
+      expect(within(rail).getByText("£12.5M")).toBeInTheDocument();
       const workspace = screen.getByTestId("player-analysis-workspace");
       expect(
         within(workspace).queryByRole("heading", {
@@ -3251,12 +3269,12 @@ describe("player profile route", () => {
       ).not.toBeInTheDocument();
       if (name === "Overview") {
         expect(within(workspace).getByText("Market Value")).toBeInTheDocument();
-        expect(within(workspace).getByText("€12.5M")).toBeInTheDocument();
+        expect(within(workspace).getByText("£12.5M")).toBeInTheDocument();
       } else {
         expect(
           within(workspace).queryByText("Market Value"),
         ).not.toBeInTheDocument();
-        expect(within(workspace).queryByText("€12.5M")).not.toBeInTheDocument();
+        expect(within(workspace).queryByText("£12.5M")).not.toBeInTheDocument();
       }
     }
   });
@@ -3277,9 +3295,9 @@ describe("player profile route", () => {
     expect(within(ability).getByText("Potential Ability")).toBeInTheDocument();
     expect(within(ability).getByText("160")).toBeInTheDocument();
     expect(within(ability).getByText("Market Value")).toBeInTheDocument();
-    expect(within(ability).getByText("€12.5M")).toBeInTheDocument();
+    expect(within(ability).getByText("£12.5M")).toBeInTheDocument();
     expect(within(ability).getByText("140")).toHaveClass("tabular-nums");
-    expect(within(ability).getByText("€12.5M")).toHaveClass("tabular-nums");
+    expect(within(ability).getByText("£12.5M")).toHaveClass("tabular-nums");
     expect(
       within(ability).queryByText("Date of birth"),
     ).not.toBeInTheDocument();
@@ -3289,7 +3307,7 @@ describe("player profile route", () => {
     const rail = screen.getByRole("complementary", {
       name: "Player identity",
     });
-    expect(within(rail).getByText("€12.5M")).toBeInTheDocument();
+    expect(within(rail).getByText("£12.5M")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Attributes" }));
     expect(
@@ -3335,7 +3353,7 @@ describe("player profile route", () => {
     ).not.toBeInTheDocument();
     expect(within(ability).queryByText("160")).not.toBeInTheDocument();
     expect(within(ability).getByText("Market Value")).toBeInTheDocument();
-    expect(within(ability).getByText("€12.5M")).toBeInTheDocument();
+    expect(within(ability).getByText("£12.5M")).toBeInTheDocument();
   });
 
   it("renders missing market value as an em dash in the rail and the Overview ability region", async () => {
