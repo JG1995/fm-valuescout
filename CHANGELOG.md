@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-03
+
+### Added
+
+- **Professionalism in staff scores.** Every staff role score now counts the staff member's hidden Professionalism as one more attribute with equal weight, so a Physio's score is the average of Physiotherapy and Professionalism. Professionalism is used in the scores only; it is not shown on the staff profile or offered as a column or filter. Use **Update plugin** in Settings, restart FM, and run Load Data: until then, Load Data refuses dumps from the old plugin and staff pages show an error. The new plugin was not run in FM before this release, so check that Load Data completes.
+- **Undo and unsaved changes.** **Save tactic** shows when a tactic has unsaved changes and takes Ctrl+S. Back restores the filters after **Clear all**. A deleted saved filter can be restored until its panel closes. Search and Squad column layouts can be reset with **Reset columns**.
+- **Searches that find more.** Quick search ignores accents, so `Muller` finds `Müller`, and says when nothing matches. Field pickers accept common synonyms.
+
+### Changed
+
+- **Clearer Load Data errors.** Load Data gives up after 10 seconds when Football Manager is not running and says what to do. An outdated plugin and a busy game each get their own message.
+- **Better defaults.** Search and Squad show Position, and Search also shows Wage and Contract year. A tactic slot's filters sort by its Role Score. A new save becomes the active one. Settings opens with Save data and Bridge. The Dashboard and profiles open in the view you chose last, which replaces the Preferences setting.
+- **Fewer steps.** Academy's **Add players** stays open and lists the youngest first. The Planner slot picker opens Search on signings for the slot. The Dashboard's **Edit filters** opens the first slot that has filters. Back returns focus to the row you opened.
+- **Values read as values.** Wages show as amounts such as `£45k`; these are FM's pound values, not converted. Flags and choices read as Yes, Left, and so on. Squad, Planner, Tactic, and Training are headed by their own names.
+- **More room for tables.** The Squad and My Staff boosts sit in the page header, so each table keeps that row.
+
+### Fixed
+
+- **Form drafts and Training choices are kept.** A click outside a form or confirmation dialog no longer closes it and discards the draft. Players you untick on Training stay unticked for the session instead of returning to **Apply** after a visit to another page.
+- **Saved filters apply exactly their own rules**, and the Saved filters panel stays inside the window.
+- **Staff assignment.** Recommendations survive a visit to a staff profile, and **Only unemployed** works without the shortlist.
+
 ## [0.42.1] - 2026-12-02
 
 ### Fixed
