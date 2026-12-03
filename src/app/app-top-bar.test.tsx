@@ -36,6 +36,7 @@ import {
   resolveBusyLoadDataRequest,
   resolveCreateSaveIpcMock,
   resolvePendingSetActiveSaveIpcMock,
+  resolveSetActiveSaveIpcMock,
   setActiveSaveIpcMockMode,
   setLoadDataIpcMockMode,
 } from "@/testing/snapshot-ipc-mock";
@@ -67,6 +68,14 @@ async function renderTopBarWithAcademyProbe() {
       <AcademyCacheProbe />
     </QueryClientProvider>,
   );
+}
+
+// Creating a save activates it, so seed the second save directly and keep
+// Default save active for tests that switch saves from the UI.
+function seedInactiveSave(name: string) {
+  const save = resolveCreateSaveIpcMock({ name });
+  resolveSetActiveSaveIpcMock({ saveId: 1 });
+  return save;
 }
 
 // Load Data lives in the shell top bar, so its outcome banner is asserted here
@@ -252,7 +261,7 @@ describe("app top bar", () => {
   it("clears player pages and exposes the transition before switching active saves", async () => {
     const user = userEvent.setup();
     const { queryClient } = renderWithProviders();
-    const second = resolveCreateSaveIpcMock({ name: "Second save" });
+    const second = seedInactiveSave("Second save");
     await queryClient.invalidateQueries({ queryKey: ["snapshot", "saves"] });
     const searchPage = searchKeys.players(0, 50);
     const squadPage = squadKeys.players(0, 50);
@@ -321,21 +330,22 @@ describe("app top bar", () => {
 
   it("drops a failure banner once the user switches save", async () => {
     setLoadDataIpcMockMode("scanFailed");
+    seedInactiveSave("Youth intake");
     const user = userEvent.setup();
     renderWithProviders({ initialEntries: ["/settings"] });
 
     await user.click(await screen.findByRole("button", { name: "Load Data" }));
     expect(await screen.findByText(/Scan failed/i)).toBeInTheDocument();
 
-    await user.type(await screen.findByLabelText("New save"), "Youth intake");
-    await user.click(screen.getByRole("button", { name: "Create save" }));
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Active save" }),
       "2",
     );
 
     // The failure described the previous save's scan, not this one's.
-    expect(screen.queryByText(/Scan failed/i)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText(/Scan failed/i)).not.toBeInTheDocument(),
+    );
   });
 
   it("swaps the button label for the scan phase while the request is pending", async () => {
@@ -833,6 +843,7 @@ describe("app top bar", () => {
   it("suppresses stale progress and keeps generic busy until the switched context refetches", async () => {
     setLoadDataIpcMockMode("busy");
     const user = userEvent.setup();
+    seedInactiveSave("Second");
     const { queryClient } = renderWithProviders({
       initialEntries: ["/settings"],
     });
@@ -852,8 +863,6 @@ describe("app top bar", () => {
       screen.getByRole("progressbar", { name: "Scanning…" }),
     ).toBeInTheDocument();
 
-    await user.type(await screen.findByLabelText("New save"), "Second");
-    await user.click(screen.getByRole("button", { name: "Create save" }));
     const saveSelect = await screen.findByRole("combobox", {
       name: "Active save",
     });
@@ -898,15 +907,13 @@ describe("app top bar", () => {
 
   it("disables Load Data while active-save selection is pending and captures B after settle", async () => {
     const user = userEvent.setup();
+    seedInactiveSave("Second");
     renderWithProviders({ initialEntries: ["/settings"] });
 
     const loadButton = await screen.findByRole("button", {
       name: "Load Data",
     });
     expect(loadButton).toBeEnabled();
-
-    await user.type(await screen.findByLabelText("New save"), "Second");
-    await user.click(screen.getByRole("button", { name: "Create save" }));
     await screen.findByRole("option", { name: "Second" });
 
     setActiveSaveIpcMockMode("busy");
