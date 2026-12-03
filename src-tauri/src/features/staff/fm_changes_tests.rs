@@ -89,7 +89,7 @@ fn club_with_changes() -> (tempfile::TempDir, Connection, String, String) {
              save_id, staff_uid, preferred_job, coaching_qualifications
          ) VALUES (1, 4, 'Assistant Manager', 'Continental Pro');
          INSERT INTO staff_role_metrics (snapshot_id, uid, score_model_version, assistant_manager, scout)
-         VALUES (1, 1, 1, 60, NULL), (1, 2, 1, 70, NULL), (1, 3, 1, NULL, 80), (1, 4, 1, 90, NULL);",
+         VALUES (1, 1, 2, 60, NULL), (1, 2, 2, 70, NULL), (1, 3, 2, NULL, 80), (1, 4, 2, 90, NULL);",
     )
     .expect("shortlist and score");
     let save_token = conn

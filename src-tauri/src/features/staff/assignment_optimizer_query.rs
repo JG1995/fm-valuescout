@@ -6,7 +6,7 @@ use crate::features::managed_club::service::selected_club;
 use crate::features::snapshot::service::capture_active_save_context;
 use crate::features::staff::query::managed_club_staff_sql;
 use crate::features::staff::scoring::{
-    assert_read_models_complete, staff_role_column, STAFF_METRICS_ALIAS,
+    assert_read_models_complete, staff_role_column, SCORE_MODEL_VERSION, STAFF_METRICS_ALIAS,
 };
 
 use super::assignment_optimizer::{
@@ -390,7 +390,7 @@ pub(super) fn load_candidates(
          LEFT JOIN staff_role_metrics {STAFF_METRICS_ALIAS}
              ON {STAFF_METRICS_ALIAS}.snapshot_id = staff.snapshot_id
             AND {STAFF_METRICS_ALIAS}.uid = staff.uid
-            AND {STAFF_METRICS_ALIAS}.score_model_version = 1
+            AND {STAFF_METRICS_ALIAS}.score_model_version = {SCORE_MODEL_VERSION}
          WHERE staff.snapshot_id = ?2
            AND (shortlist.staff_uid IS NOT NULL OR {at_managed_club})
            AND staff.uid IS NOT (SELECT manager_uid FROM snapshots WHERE id = ?2)

@@ -1097,7 +1097,7 @@ mod tests {
     use rusqlite::OptionalExtension;
     use std::path::Path;
 
-    const GOLDEN_FIXTURE: &str = include_str!("../memory_read/fixtures/golden_dump_v11.json");
+    const GOLDEN_FIXTURE: &str = include_str!("../memory_read/fixtures/golden_dump_v12.json");
 
     fn open_migrated(db_path: &Path) -> Connection {
         let conn = Connection::open(db_path).expect("open test db");
@@ -1594,7 +1594,8 @@ mod tests {
         let snapshot = ingest_dump_file(&mut conn, &dump_path).expect("ingest staff scores");
 
         // The compact row has calculable values for 15 roles; six roles have
-        // unavailable dependencies in the fixture and remain null.
+        // unavailable dependencies in the fixture and remain null. Physio is
+        // the mean of Physiotherapy 12 and Professionalism 14.
         let scores = compact_staff_scores(&conn, snapshot.id, 88);
         assert_eq!(scores.len(), 15, "six roles have unavailable dependencies");
         assert_eq!(
@@ -1602,7 +1603,7 @@ mod tests {
                 .iter()
                 .find(|(role_id, _)| role_id == "physio")
                 .map(|(_, score)| *score),
-            Some(60)
+            Some(65)
         );
         assert!(scores
             .iter()
@@ -1631,7 +1632,7 @@ mod tests {
             .iter()
             .position(|role| role.role_id == "performance_analyst")
             .expect("analyst role");
-        assert_eq!(compact[physio], Some(60));
+        assert_eq!(compact[physio], Some(65));
         assert_eq!(compact[analyst], None);
     }
 
@@ -1737,6 +1738,7 @@ mod tests {
             "Fitness",
             "JudgingStaffAbility",
             "SetPieces",
+            "Professionalism",
         ] {
             second_root["staff"][0]["attributes"][key] = Value::from(20);
         }
@@ -1917,7 +1919,7 @@ mod tests {
         let prior_count = role_score_count_for_snapshot(&conn, first.id);
         assert!(prior_count > 0);
 
-        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 11", "\"schemaVersion\": 4");
+        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 12", "\"schemaVersion\": 4");
         let bad_path = write_dump(&temp_dir, "bad.json", &bad_json);
         let _ = ingest_dump_file(&mut conn, &bad_path).expect_err("reject bad schema");
 
@@ -1954,7 +1956,7 @@ mod tests {
         let snapshot = ingest_dump_file(&mut conn, &dump_path).expect("ingest golden dump");
 
         assert_eq!(snapshot.save_id, active_save.id);
-        assert_eq!(snapshot.schema_version, 11);
+        assert_eq!(snapshot.schema_version, 12);
         assert_eq!(snapshot.generated_at_utc, "2026-08-08T10:00:00.000Z");
         assert_eq!(snapshot.game_version, "26.3.2.2329565");
         assert_eq!(snapshot.supported_game_version, "26.3");
@@ -2126,11 +2128,12 @@ mod tests {
                 .as_object()
                 .expect("staff attributes")
                 .len(),
-            24
+            25
         );
         assert_eq!(staff_attributes["Attacking"], 15);
         assert_eq!(staff_attributes["Authority"], 18);
         assert_eq!(staff_attributes["Adaptability"], 17);
+        assert_eq!(staff_attributes["Professionalism"], 14);
         assert_eq!(staff_attributes.get("DataAnalysis"), Some(&Value::Null));
     }
 
@@ -2684,7 +2687,7 @@ mod tests {
         let good_path = write_dump(&temp_dir, "good.json", GOLDEN_FIXTURE);
         let first = ingest_dump_file(&mut conn, &good_path).expect("first ingest");
 
-        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 11", "\"schemaVersion\": 4");
+        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 12", "\"schemaVersion\": 4");
         let bad_path = write_dump(&temp_dir, "bad.json", &bad_json);
         let error = ingest_dump_file(&mut conn, &bad_path).expect_err("reject bad schema");
 
@@ -2810,7 +2813,7 @@ mod tests {
         write!(
             file,
             concat!(
-                r#"{{"schemaVersion":11,"generatedAtUtc":"2026-07-30T12:00:00.000Z","#,
+                r#"{{"schemaVersion":12,"generatedAtUtc":"2026-07-30T12:00:00.000Z","#,
                 r#""gameVersion":"26.3.2","supportedGameVersion":"26.3","bridgeVersion":"0.1.0","#,
                 r#""protocolVersion":1,"gameDate":null,"gameDateSource":"unknown","gameDateBasis":"unknown","#,
                 r#""playerDatabaseScope":"men","#,
@@ -3116,7 +3119,7 @@ mod tests {
         assert_eq!(compact_row_count(&conn, earlier.stored_snapshot.id), 0);
         assert_eq!(compact_row_count(&conn, later.stored_snapshot.id), 1);
         // Prepare errors must not have written.
-        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 11", "\"schemaVersion\": 4");
+        let bad_json = GOLDEN_FIXTURE.replace("\"schemaVersion\": 12", "\"schemaVersion\": 4");
         assert!(prepare_dump_json(&bad_json).is_err());
         assert_eq!(snapshot_count(&conn, save_context.id), 2);
     }

@@ -1,8 +1,8 @@
-# Dump schema v11 (frozen)
+# Dump schema v12 (frozen)
 
 Contract between the FM27 BepInEx bridge (`dump.json`) and Rust snapshot ingest. File protocol details: [README.md](./README.md). Architecture: [ADR-0016](../.wiki/adr/0016-csharp-bepinex-fm26-bridge.md).
 
-**Schema version:** `11` (`BridgeProtocol.DumpSchemaVersion` / Rust `DUMP_SCHEMA_VERSION`). Schema v10 and older dumps are rejected with an instruction to update the bridge plugin and rescan.
+**Schema version:** `12` (`BridgeProtocol.DumpSchemaVersion` / Rust `DUMP_SCHEMA_VERSION`). Schema v11 and older dumps are rejected with an instruction to update the bridge plugin and rescan.
 
 ## Document shape
 
@@ -10,7 +10,7 @@ The bridge streams one compact, camelCase JSON object. Whitespace is not signifi
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `schemaVersion` | number | yes | Must be `11` |
+| `schemaVersion` | number | yes | Must be `12` |
 | `generatedAtUtc` | string | yes | ISO-8601 UTC timestamp |
 | `gameVersion`, `supportedGameVersion`, `bridgeVersion` | string | yes | Running build, layout key, and plugin version |
 | `protocolVersion` | number | yes | File-protocol version `1` |
@@ -29,13 +29,13 @@ New scans always write `scanTruncated: false` and `maxAccepted: null`. Historica
 
 ## Ingestibility rules
 
-Rust accepts only a schema-v11, protocol-v1 object with valid count, enum, and field types. Player UIDs and staff UIDs must each be unique and cannot overlap. A non-null manager must identify one emitted staff record. An empty result requires `emptySave: true`, zero players, zero staff, and `manager: null`.
+Rust accepts only a schema-v12, protocol-v1 object with valid count, enum, and field types. Player UIDs and staff UIDs must each be unique and cannot overlap. A non-null manager must identify one emitted staff record. An empty result requires `emptySave: true`, zero players, zero staff, and `manager: null`.
 
 The bridge never replaces a prior good dump with an empty player result. `emptySave` supports explicit tests and future handling only.
 
 ## File-protocol boosts
 
-Dump schema v11 remains unchanged by the shared protocol-v1 request file, which also permits three optional closed operations after a successful live full dump:
+Dump schema v12 remains unchanged by the shared protocol-v1 request file, which also permits three optional closed operations after a successful live full dump:
 
 | Operation | Required action fields | Bridge rule |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ For Wonderkid Mentality, a `null` expected field means the source snapshot did n
 
 ## Player object
 
-All v5 player fields remain unchanged. Schema v11 carries the schema-v10 player fields, including the complete raw position-familiarity map, and adds `appearance`:
+All v5 player fields remain unchanged. Schema v12 carries the schema-v10 player fields, including the complete raw position-familiarity map, and the schema-v11 `appearance`:
 
 | Field | Type | Null when |
 | --- | --- | --- |
@@ -69,14 +69,14 @@ FM generates the appearance of newgens; real players have none. When FM generate
 
 ### Position familiarity
 
-Every schema-v11 player contains exactly these keys, in layout order:
+Every schema-v12 player contains exactly these keys, in layout order:
 
 `GK`, `SW`, `DL`, `DC`, `DR`, `DM`, `ML`, `MC`, `MR`, `AML`, `AMC`, `AMR`, `ST`, `WBL`, `WBR`.
 
 Each value is an integer from `0` through `20`, or JSON `null`:
 
 - An integer is the byte read successfully from FM memory, including a successful zero.
-- `null` means the byte was unreadable or outside the trusted FM range. The bridge never omits a key in schema v11.
+- `null` means the byte was unreadable or outside the trusted FM range. The bridge never omits a key in schema v12.
 
 Rust rejects missing or extra keys, booleans, strings, fractional values, and integers outside `0..=20` before snapshot mutation. Consumers apply their own explicit recorded (`>0`) or playable (`>=15`) rules; the dump itself does not filter positions. Live FM27 scans rate every position at least `1`, so `>0` marks all 15 positions; the Search Position filter uses `>=16`.
 
@@ -99,7 +99,7 @@ Each staff record is snapshot-owned and has this shape:
 | `nationUid` | number \| null | Nation unread |
 | `gender` | string | Never; `unknown` \| `male` \| `female` |
 | `ca`, `pa` | number | never |
-| `attributes` | object | never; exactly the 24 keys below, each integer 1-20 or null |
+| `attributes` | object | never; exactly the 25 keys below, each integer 1-20 or null |
 | `jobId`, `weeklyWageGbp` | number \| null | Unread or absent |
 | `contractExpiryYear`, `contractExpiryDayOfYear` | number \| null | Unread or absent |
 | `club`, `division` | string \| null | Unresolved or unread |
@@ -107,9 +107,9 @@ Each staff record is snapshot-owned and has this shape:
 | `teamType` | number \| null | Contract team unread; FM's raw team type of the team the contract names |
 | `teamLevel` | string \| null | `senior` \| `reserve` \| `youth` from `teamType`; null when it is unread |
 
-The fixed keys are `Attacking`, `Defending`, `Fitness`, `Possession`, `Technical`, `Tactical`, `SetPieces`, `Determination`, `ManManagement`, `Motivating`, `JudgingPlayerAbility`, `JudgingPlayerPotential`, `JudgingStaffAbility`, `Negotiating`, `TacticalKnowledge`, `Physiotherapy`, `SportsScience`, `Authority`, `Adaptability`, `DataAnalysis`, `WorkingWithYoungsters`, `GoalkeepingDistribution`, `GoalkeepingHandling`, and `GoalkeepingReflexes`.
+The fixed keys are `Attacking`, `Defending`, `Fitness`, `Possession`, `Technical`, `Tactical`, `SetPieces`, `Determination`, `ManManagement`, `Motivating`, `JudgingPlayerAbility`, `JudgingPlayerPotential`, `JudgingStaffAbility`, `Negotiating`, `TacticalKnowledge`, `Physiotherapy`, `SportsScience`, `Authority`, `Adaptability`, `Professionalism`, `DataAnalysis`, `WorkingWithYoungsters`, `GoalkeepingDistribution`, `GoalkeepingHandling`, and `GoalkeepingReflexes`.
 
-`Authority` is the current FM name for the former Level of Discipline concept. The FM27 layout reads its scaled byte from `StaffAttrsOffset + 0x30`. `Adaptability` is a raw 1–20 person personality byte at `person + 0x70`; staff extraction publishes it in the staff attribute map because staff scoring consumes it. Either value is `null` when the read fails or the decoded value is outside 1–20.
+`Authority` is the current FM name for the former Level of Discipline concept. The FM27 layout reads its scaled byte from `StaffAttrsOffset + 0x30`. `Adaptability` and `Professionalism` are raw 1–20 person personality bytes at `person + 0x70` and `person + 0x74`; staff extraction publishes them in the staff attribute map because staff scoring consumes them. Schema v12 adds `Professionalism`, which FM keeps hidden. Each of these values is `null` when the read fails or the decoded value is outside 1–20.
 
 The dump contract defines no query, UI, per-attribute SQL-column, or search-index semantics.
 

@@ -1696,9 +1696,12 @@ mod tests {
             crate::features::staff::scoring::SCORE_MODEL_VERSION
         );
         conn.execute(
-            "UPDATE staff_role_metrics SET score_model_version = 2
+            "UPDATE staff_role_metrics SET score_model_version = ?2
              WHERE snapshot_id = ?1",
-            [current],
+            rusqlite::params![
+                current,
+                crate::features::staff::scoring::SCORE_MODEL_VERSION + 1
+            ],
         )
         .expect("corrupt the model version");
 

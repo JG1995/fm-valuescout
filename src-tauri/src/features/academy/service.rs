@@ -1188,7 +1188,7 @@ mod tests {
 
     fn fixture_player(uid: i64, name: &str, current_club: &str, team_level: &str) -> Value {
         let mut player: Value =
-            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v11.json"))
+            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v12.json"))
                 .expect("parse fixture");
         let player = player["players"].get_mut(0).expect("fixture player");
         player["uid"] = json!(uid);
@@ -1206,7 +1206,7 @@ mod tests {
         players: Vec<Value>,
     ) {
         let mut dump: Value =
-            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v11.json"))
+            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v12.json"))
                 .expect("parse fixture");
         dump["players"] = Value::Array(players);
         dump["playerCount"] = json!(dump["players"].as_array().expect("players").len());
@@ -1229,7 +1229,7 @@ mod tests {
         players: Vec<Value>,
     ) {
         let mut dump: Value =
-            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v11.json"))
+            serde_json::from_str(include_str!("../memory_read/fixtures/golden_dump_v12.json"))
                 .expect("parse fixture");
         dump["gameDate"] = json!(game_date);
         dump["gameDateSource"] = json!(if game_date.is_some() {

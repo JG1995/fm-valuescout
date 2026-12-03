@@ -6,6 +6,9 @@ namespace FmDataBridge.Extraction;
 
 public static class StaffAttributeReader
 {
+    // Person personality bytes that staff scoring consumes; Professionalism is hidden in FM.
+    private static readonly string[] PersonalityKeys = { "Adaptability", "Professionalism" };
+
     public static IReadOnlyDictionary<string, int?> Read(
         IMemoryReader reader,
         ulong personAddress,
@@ -29,7 +32,7 @@ public static class StaffAttributeReader
                 reader.TryReadBlock(attrsAddress, buffer, 0, length, out _);
             }
 
-            var attributes = new Dictionary<string, int?>(entries.Count + 1, StringComparer.Ordinal);
+            var attributes = new Dictionary<string, int?>(entries.Count + PersonalityKeys.Length, StringComparer.Ordinal);
             foreach (var entry in entries)
             {
                 var raw = buffer[entry.Offset - min];
@@ -38,14 +41,15 @@ public static class StaffAttributeReader
                     : AttributeScale.TryDecodeScaledStrict(raw);
             }
 
-            var adaptabilityOffset = layout.PersonalityEntries
-                .Single(entry => entry.Key == "Adaptability")
-                .Offset;
-            attributes["Adaptability"] =
-                TryAdd(personAddress, adaptabilityOffset, out var adaptabilityAddress)
-                && reader.TryReadByte(adaptabilityAddress, out var adaptability)
-                    ? AttributeScale.TryDecodeRawStrict(adaptability)
-                    : null;
+            foreach (var key in PersonalityKeys)
+            {
+                var offset = layout.PersonalityEntries.Single(entry => entry.Key == key).Offset;
+                attributes[key] =
+                    TryAdd(personAddress, offset, out var address)
+                    && reader.TryReadByte(address, out var raw)
+                        ? AttributeScale.TryDecodeRawStrict(raw)
+                        : null;
+            }
 
             return attributes;
         }
