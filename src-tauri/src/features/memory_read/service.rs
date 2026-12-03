@@ -49,6 +49,9 @@ fn default_player_database_scope() -> String {
 /// Default wait for the bridge to finish a dump after a request is written.
 pub const DEFAULT_DUMP_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_DUMP_POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// How long FM's plugin gets to pick up a dump request before the app stops waiting. The plugin
+/// polls every 250 ms, so a request nothing has touched by now has nobody listening for it.
+pub const DEFAULT_DUMP_PICKUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -286,6 +289,8 @@ pub enum DumpRequestError {
     UnsupportedPlatform(String),
     Missing(String),
     Corrupt(String),
+    /// The plugin speaks another protocol version: the user updates it.
+    UnsupportedVersion(String),
     Timeout(String),
     WriteFailed(String),
 }
@@ -296,6 +301,7 @@ impl std::fmt::Display for DumpRequestError {
             Self::UnsupportedPlatform(message)
             | Self::Missing(message)
             | Self::Corrupt(message)
+            | Self::UnsupportedVersion(message)
             | Self::Timeout(message)
             | Self::WriteFailed(message) => write!(f, "{message}"),
         }
@@ -342,7 +348,7 @@ impl From<BridgeStatusError> for DumpRequestError {
             BridgeStatusError::UnsupportedPlatform(message) => Self::UnsupportedPlatform(message),
             BridgeStatusError::Missing(message) => Self::Missing(message),
             BridgeStatusError::Corrupt(message) => Self::Corrupt(message),
-            BridgeStatusError::UnsupportedVersion(message) => Self::Corrupt(message),
+            BridgeStatusError::UnsupportedVersion(message) => Self::UnsupportedVersion(message),
         }
     }
 }
@@ -521,6 +527,14 @@ pub fn request_player_dump(
     bridge_directory: &Path,
     wait: DumpWaitConfig,
 ) -> Result<DumpRequestResult, DumpRequestError> {
+    request_player_dump_with_pickup_timeout(bridge_directory, wait, DEFAULT_DUMP_PICKUP_TIMEOUT)
+}
+
+fn request_player_dump_with_pickup_timeout(
+    bridge_directory: &Path,
+    wait: DumpWaitConfig,
+    pickup_timeout: Duration,
+) -> Result<DumpRequestResult, DumpRequestError> {
     let _bridge_request_guard =
         acquire_bridge_request_guard(bridge_directory).map_err(DumpRequestError::WriteFailed)?;
 
@@ -533,8 +547,14 @@ pub fn request_player_dump(
         player_database_scope: PLAYER_DATABASE_SCOPE_MEN.to_string(),
     };
 
-    write_player_dump_request(bridge_directory, &request)?;
-    wait_for_request_terminal(bridge_directory, &request_id, wait)
+    let request_file = write_player_dump_request(bridge_directory, &request)?;
+    // A request that is already gone has been picked up.
+    let pickup = fs::read(&request_file).ok().map(|written| RequestPickup {
+        request_file,
+        written,
+        timeout: pickup_timeout,
+    });
+    wait_for_request_terminal(bridge_directory, &request_id, wait, pickup.as_ref())
 }
 
 pub fn request_player_boost_from_local_app_data(
@@ -1201,31 +1221,61 @@ fn acquire_bridge_request_guard(bridge_directory: &Path) -> Result<BridgeRequest
     Ok(BridgeRequestGuard { bridge_directory })
 }
 
+/// A request file as the app wrote it, and how long the plugin gets to pick it up.
+pub struct RequestPickup {
+    request_file: PathBuf,
+    written: Vec<u8>,
+    timeout: Duration,
+}
+
+impl RequestPickup {
+    /// The plugin deletes the file when it accepts the request and rewrites it while busy with
+    /// other work, so only a file nothing has touched means nothing is listening.
+    fn untouched(&self) -> bool {
+        fs::read(&self.request_file).is_ok_and(|current| current == self.written)
+    }
+}
+
+/// Waits for this request's terminal status. With `pickup`, gives up early when the plugin has
+/// not touched the request in that time, which is what a closed game looks like.
 pub fn wait_for_request_terminal(
     bridge_directory: &Path,
     request_id: &str,
     wait: DumpWaitConfig,
+    pickup: Option<&RequestPickup>,
 ) -> Result<DumpRequestResult, DumpRequestError> {
-    let deadline = Instant::now() + wait.timeout;
+    let started = Instant::now();
+    let deadline = started + wait.timeout;
+    let mut awaiting_pickup = pickup;
 
     loop {
         match read_bridge_status(bridge_directory) {
-            Ok(status)
-                if status.request_id.as_deref() == Some(request_id)
-                    && is_terminal_state(&status.state) =>
-            {
-                let dump_present = dump_path(bridge_directory).is_file();
-                return Ok(DumpRequestResult {
-                    request_id: request_id.to_string(),
-                    state: status.state,
-                    players_found: status.players_found,
-                    dump_present,
-                    error: status.error,
-                });
+            Ok(status) if status.request_id.as_deref() == Some(request_id) => {
+                if is_terminal_state(&status.state) {
+                    let dump_present = dump_path(bridge_directory).is_file();
+                    return Ok(DumpRequestResult {
+                        request_id: request_id.to_string(),
+                        state: status.state,
+                        players_found: status.players_found,
+                        dump_present,
+                        error: status.error,
+                    });
+                }
+                awaiting_pickup = None;
             }
             Ok(_) => {}
             Err(BridgeStatusError::Missing(_)) => {}
             Err(error) => return Err(error.into()),
+        }
+
+        if let Some(pickup) = awaiting_pickup {
+            if !pickup.untouched() {
+                awaiting_pickup = None;
+            } else if started.elapsed() >= pickup.timeout {
+                return Err(DumpRequestError::Timeout(format!(
+                    "Football Manager did not pick up dump request {request_id}"
+                )));
+            }
         }
 
         if Instant::now() >= deadline {
@@ -2186,6 +2236,7 @@ mod tests {
                 timeout: Duration::from_secs(2),
                 poll_interval: Duration::from_millis(20),
             },
+            None,
         )
         .expect("wait ready");
 
@@ -2217,6 +2268,7 @@ mod tests {
                 timeout: Duration::from_millis(200),
                 poll_interval: Duration::from_millis(20),
             },
+            None,
         )
         .expect("wait failed");
 
@@ -2242,6 +2294,7 @@ mod tests {
                 timeout: Duration::from_millis(80),
                 poll_interval: Duration::from_millis(20),
             },
+            None,
         )
         .expect_err("timeout");
 
@@ -2275,11 +2328,82 @@ mod tests {
                 timeout: Duration::from_secs(2),
                 poll_interval: Duration::from_millis(20),
             },
+            None,
         )
         .expect("wait ours");
 
         assert_eq!(result.request_id, "req-ours");
         assert_eq!(result.players_found, Some(3));
+    }
+
+    #[test]
+    fn a_dump_request_nothing_picks_up_fails_long_before_the_full_wait() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let bridge_dir = temp_dir.path();
+        // What a closed game leaves behind: the status of its last session.
+        write_status_fixture(bridge_dir, "idle", None, None, None);
+
+        let started = Instant::now();
+        let error = request_player_dump_with_pickup_timeout(
+            bridge_dir,
+            DumpWaitConfig {
+                timeout: Duration::from_secs(30),
+                poll_interval: Duration::from_millis(20),
+            },
+            Duration::from_millis(100),
+        )
+        .expect_err("nothing is listening");
+
+        assert!(matches!(error, DumpRequestError::Timeout(_)));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_dump_request_the_plugin_has_touched_gets_the_full_wait() {
+        // The plugin deletes the request when it accepts it, and rewrites it while busy.
+        let touches: [fn(&Path); 2] = [
+            |request_file| fs::remove_file(request_file).expect("accept request"),
+            |request_file| {
+                fs::write(request_file, "{\"refreshed\":true}").expect("refresh request")
+            },
+        ];
+        for touch in touches {
+            let temp_dir = tempfile::tempdir().expect("temp dir");
+            let bridge_dir = temp_dir.path().to_path_buf();
+
+            let writer_dir = bridge_dir.clone();
+            let writer = thread::spawn(move || {
+                while !request_path(&writer_dir).is_file() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                let json = fs::read_to_string(request_path(&writer_dir)).expect("read request");
+                let request: BridgeRequest = serde_json::from_str(&json).expect("parse request");
+                touch(&request_path(&writer_dir));
+                // Answer only after the pickup time has passed.
+                thread::sleep(Duration::from_millis(300));
+                fs::write(dump_path(&writer_dir), INGESTIBLE_DUMP_FIXTURE).expect("dump");
+                write_status_fixture(
+                    &writer_dir,
+                    "ready",
+                    Some(&request.request_id),
+                    Some(1),
+                    None,
+                );
+            });
+
+            let result = request_player_dump_with_pickup_timeout(
+                &bridge_dir,
+                DumpWaitConfig {
+                    timeout: Duration::from_secs(10),
+                    poll_interval: Duration::from_millis(20),
+                },
+                Duration::from_millis(100),
+            )
+            .expect("the plugin answered");
+            writer.join().expect("writer thread");
+
+            assert_eq!(result.state, "ready");
+        }
     }
 
     #[test]

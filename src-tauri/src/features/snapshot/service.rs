@@ -261,8 +261,8 @@ pub fn list_snapshot_metadata(
     super::query::list_snapshot_metadata(conn, requested_save_id)
 }
 
-/// Creates an unlinked save for tests; the `create_save` command always goes through
-/// `create_save_with_link`.
+/// Creates an unlinked, inactive save for tests; the `create_save` command goes through
+/// `create_active_save`.
 #[cfg(test)]
 pub fn create_save(conn: &Connection, name: &str) -> Result<SaveSummary, String> {
     create_save_with_link(conn, name, None)
@@ -282,6 +282,20 @@ pub(crate) fn create_save_with_link(
     )
     .map_err(|error| error.to_string())?;
     get_save_by_id(conn, conn.last_insert_rowid())
+}
+
+/// Creates a save and makes it the active one, because a save is created to load data into.
+pub(crate) fn create_active_save(
+    conn: &mut Connection,
+    name: &str,
+    linked_save_file: Option<&LinkedSaveFile>,
+) -> Result<SaveSummary, String> {
+    let tx = conn.transaction().map_err(|error| error.to_string())?;
+    let save = create_save_with_link(&tx, name, linked_save_file)?;
+    set_active_save_in_transaction(&tx, save.id)?;
+    tx.commit().map_err(|error| error.to_string())?;
+
+    get_save_by_id(conn, save.id)
 }
 
 pub fn rename_save(conn: &Connection, save_id: i64, name: &str) -> Result<SaveSummary, String> {

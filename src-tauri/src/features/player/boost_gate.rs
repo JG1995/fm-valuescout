@@ -25,7 +25,7 @@ pub(crate) struct ContextGuard {
 
 pub(crate) fn acquire_boost_gate() -> Result<BoostGuard, String> {
     let boost = BOOST_GATE.try_lock().map_err(|_| {
-        "a player or staff boost is already in progress; wait for it to finish".to_string()
+        "Football Manager is still handling another request; wait for it to finish".to_string()
     })?;
     let load = match LOAD_GATE.try_lock() {
         Ok(guard) => guard,
@@ -52,7 +52,7 @@ pub(crate) fn acquire_load_gate() -> Result<LoadGuard, String> {
     let load = LOAD_GATE.try_lock().map_err(|_| {
         // If BOOST is held, the Load Data contention is due to an active boost.
         if BOOST_GATE.try_lock().is_err() {
-            "a player or staff boost is already in progress; wait for it to finish".to_string()
+            "Football Manager is still handling another request; wait for it to finish".to_string()
         } else {
             "a Load Data operation is already in progress; wait for it to finish".to_string()
         }
@@ -72,7 +72,7 @@ pub(crate) fn acquire_context_gate() -> Result<ContextGuard, String> {
     let context = CONTEXT_GATE.try_lock().map_err(|_| {
         // CONTEXT contention is due to an active boost (which holds CONTEXT) or another switch.
         if BOOST_GATE.try_lock().is_err() {
-            "a player or staff boost is already in progress; wait for it to finish".to_string()
+            "Football Manager is still handling another request; wait for it to finish".to_string()
         } else {
             "a save switch is already in progress; wait for it to finish".to_string()
         }
@@ -118,7 +118,7 @@ mod tests {
         let _boost = acquire_boost_gate().expect("acquire boost");
         let ctx = acquire_context_gate();
         assert!(ctx.is_err(), "context switch must fail while boost held");
-        assert!(ctx.unwrap_err().contains("boost"));
+        assert!(ctx.unwrap_err().contains("another request"));
     }
 
     #[test]

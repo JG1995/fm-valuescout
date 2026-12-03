@@ -34,8 +34,10 @@ export function AcademyAddPlayersModal({
   const listboxId = useId();
   const optionIdPrefix = useId();
   const activeOptionRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [added, setAdded] = useState(false);
   const candidatesQuery = useQuery({
     ...academyCandidatesQueryOptions(search.trim()),
     enabled: open,
@@ -52,7 +54,9 @@ export function AcademyAddPlayersModal({
         }),
         queryClient.invalidateQueries({ queryKey: academyKeys.candidates() }),
       ]);
-      onClose();
+      setSearch("");
+      setActiveIndex(0);
+      setAdded(true);
     },
   });
   const { reset } = assign;
@@ -61,9 +65,17 @@ export function AcademyAddPlayersModal({
     if (open) {
       setSearch("");
       setActiveIndex(0);
+      setAdded(false);
       reset();
     }
   }, [open, reset]);
+
+  // The search is disabled while a player is added; return to it for the next name.
+  useEffect(() => {
+    if (assign.isSuccess) {
+      searchInputRef.current?.focus();
+    }
+  }, [assign.isSuccess]);
 
   const activeCandidate = candidates[activeIndex];
 
@@ -83,6 +95,7 @@ export function AcademyAddPlayersModal({
   return (
     <Modal
       open={open}
+      dismissOnBackdrop
       title={`Add players to Class of ${academyClassYear}`}
       onClose={() => {
         if (!assign.isPending) {
@@ -95,7 +108,7 @@ export function AcademyAddPlayersModal({
           variant="secondary"
           onClick={onClose}
         >
-          Cancel
+          {added ? "Done" : "Cancel"}
         </Button>
       }
     >
@@ -117,6 +130,7 @@ export function AcademyAddPlayersModal({
             className={`${fieldClasses} w-full`}
             disabled={assign.isPending}
             id={searchInputId}
+            ref={searchInputRef}
             role="combobox"
             type="search"
             value={search}

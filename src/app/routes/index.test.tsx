@@ -280,7 +280,7 @@ describe("Dashboard", () => {
     expect(screen.getByText(/^2 would improve your XI/)).toBeInTheDocument();
     const [best] = signingCards();
     expect(best).toHaveTextContent("Other FC · 24 years");
-    expect(best).toHaveTextContent("€12.5M");
+    expect(best).toHaveTextContent("£12.5M");
     expect(best).toHaveTextContent("Replaces Home Left Back");
     expect(
       within(best).getByRole("img", { name: /^Home Left Back at DL: 60,/ }),
@@ -381,12 +381,16 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: "Moneyball" }));
 
     await waitFor(() => expect(signingNames()).toEqual(["Better Keeper"]));
-    expect(signingCards()[0]).toHaveTextContent("€12.5M · 1,240 min");
+    expect(signingCards()[0]).toHaveTextContent("£12.5M · 1,240 min");
     expect(screen.getByRole("button", { name: "Moneyball" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     expect(router.state.location.search).toEqual({ mode: "moneyball" });
+    // The choice is the view the next visit and the next profile open in.
+    expect(useMoneyballPreferences.getState().defaultAnalysisView).toBe(
+      "moneyball",
+    );
     expect(screen.getByRole("link", { name: "Better Keeper" })).toHaveAttribute(
       "href",
       "/players/10?view=moneyball",
@@ -550,9 +554,10 @@ describe("Dashboard", () => {
         /^2 would improve your XI · Filters on 2 slots · 1 filtered out/,
       ),
     ).toBeInTheDocument();
+    // No slot is selected, so the link opens the first slot that has filters.
     expect(screen.getByRole("link", { name: "Edit filters" })).toHaveAttribute(
       "href",
-      "/my-club?view=tactic",
+      "/my-club?view=tactic&slot=goalkeeper",
     );
 
     await user.click(
@@ -762,7 +767,7 @@ describe("Dashboard", () => {
     ).getByRole("row", { name: /Home Left Back/ });
     expect(contracts).toHaveTextContent("30 Jun 2027");
     expect(contracts).toHaveTextContent("in 10 months");
-    expect(contracts).toHaveTextContent("€900k · On loan");
+    expect(contracts).toHaveTextContent("£900k · On loan");
     expect(contracts).toHaveClass("bg-info/10");
     expect(screen.getByText("2 more end later in this period.")).toBeVisible();
     const prospect = within(
@@ -812,7 +817,7 @@ describe("Dashboard", () => {
         await screen.findByRole("dialog", {
           name: "Best signing for each slot",
         }),
-      ).getByText("Other FC · 32 years · −5 for age · €12.5M"),
+      ).getByText("Other FC · 32 years · −5 for age · £12.5M"),
     ).toBeInTheDocument();
   });
 

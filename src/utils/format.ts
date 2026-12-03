@@ -127,24 +127,24 @@ export function formatPreferredFoot(value: string | null | undefined) {
 }
 
 /**
- * Money per DESIGN.md — euro prefix, abbreviated by magnitude. Source values
- * are GBP from FM; display currency follows the design system.
+ * Money per DESIGN.md: pound prefix, abbreviated by magnitude. FM's amounts
+ * are in pounds whatever currency the game shows, and are not converted.
  */
 export function formatMoney(value: number): string {
   if (value < 1_000) {
-    return `€${value}`;
+    return `£${value}`;
   }
   if (value < 1_000_000) {
-    return `€${Math.round(value / 1_000)}k`;
+    return `£${Math.round(value / 1_000)}k`;
   }
   const millions = value / 1_000_000;
   if (value < 100_000_000) {
     const rounded = Math.round(millions * 10) / 10;
     return Number.isInteger(rounded)
-      ? `€${rounded}M`
-      : `€${rounded.toFixed(1)}M`;
+      ? `£${rounded}M`
+      : `£${rounded.toFixed(1)}M`;
   }
-  return `€${Math.round(millions)}M`;
+  return `£${Math.round(millions)}M`;
 }
 
 /** Birth date from FM day-of-year, with optional age: `21/03/2001 (25)`. */

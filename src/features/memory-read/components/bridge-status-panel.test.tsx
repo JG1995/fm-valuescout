@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TauriCommandError } from "@/lib/tauri-client";
 import { renderWithProviders as renderApp } from "@/testing/render-with-providers";
 import { setLoadDataIpcMockMode } from "@/testing/snapshot-ipc-mock";
 import { setBridgeInstallIpcMockMode } from "../api/bridge-install-ipc-mock";
@@ -9,6 +10,13 @@ import {
   setBridgeStatusIpcMockMode,
   setDumpRequestIpcMockMode,
 } from "../api/bridge-status-ipc-mock";
+import { removeBridgePlugin } from "../api/remove-bridge-plugin";
+
+vi.mock("../api/remove-bridge-plugin", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../api/remove-bridge-plugin")>();
+  return { removeBridgePlugin: vi.fn(actual.removeBridgePlugin) };
+});
 
 function renderWithProviders() {
   return renderApp({ initialEntries: ["/settings"] });
@@ -138,6 +146,28 @@ describe("bridge status panel", () => {
     expect(screen.getByText(/^Plugin DLL:/i)).toHaveTextContent(
       "not installed",
     );
+  });
+
+  it("tells the user to close FM27 when the plugin DLL cannot be removed", async () => {
+    setBridgeInstallIpcMockMode("installed");
+    vi.mocked(removeBridgePlugin).mockRejectedValueOnce(
+      new TauriCommandError(
+        "could not remove plugin DLL: Access is denied. (os error 5)",
+        { kind: "removeFailed" },
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Remove plugin" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Remove failed. Could not delete the plugin DLL. Close Football Manager 27, then try again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows install failure when BepInEx is missing", async () => {

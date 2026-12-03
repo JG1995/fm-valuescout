@@ -907,9 +907,21 @@ describe("staff route", () => {
     expect(
       screen.queryByRole("combobox", { name: "Preferred Job" }),
     ).toBeNull();
-    expect(
-      screen.queryByRole("switch", { name: "Only unemployed" }),
-    ).toBeNull();
+    await user.click(
+      await screen.findByRole("switch", {
+        name: "Only unemployed",
+        checked: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search.unemployedOnly).toBe(true),
+    );
+    await waitFor(() =>
+      expect(getLastStaffArgs()).toMatchObject({
+        shortlistOnly: false,
+        unemployedOnly: true,
+      }),
+    );
 
     await user.click(
       await screen.findByRole("switch", { name: "Shortlist", checked: false }),
@@ -1610,7 +1622,7 @@ describe("staff route", () => {
     expect(
       within(table).getByRole("columnheader", { name: "Job ID" }),
     ).toBeInTheDocument();
-    expect(within(table).getAllByText("€15k")).toHaveLength(2);
+    expect(within(table).getAllByText("£15k")).toHaveLength(2);
   });
 
   it("carries a legacy generic sort into the shortlist sort and result order", async () => {

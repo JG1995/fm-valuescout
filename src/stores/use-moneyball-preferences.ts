@@ -6,6 +6,10 @@ export type DefaultAnalysisView = "general" | "moneyball";
 export const DEFAULT_ANALYSIS_VIEW: DefaultAnalysisView = "general";
 
 type MoneyballPreferencesState = {
+  /**
+   * The view the Dashboard and a player profile open in when their URL names
+   * none: the one chosen last on either.
+   */
   defaultAnalysisView: DefaultAnalysisView;
   setDefaultAnalysisView: (view: DefaultAnalysisView) => void;
 };

@@ -184,12 +184,11 @@ describe("snapshot panels", () => {
     await user.click(screen.getByRole("button", { name: "Create save" }));
 
     const select = await screen.findByRole("combobox", { name: "Active save" });
-    expect(select).toHaveValue("1");
-    expect(
-      screen.getByRole("option", { name: "Youth intake" }),
-    ).toBeInTheDocument();
-    await user.selectOptions(select, "2");
+    await waitFor(() => expect(select).toHaveDisplayValue("Youth intake"));
     expect(select).toHaveValue("2");
+    await user.selectOptions(select, "1");
+    await waitFor(() => expect(select).toHaveValue("1"));
+    expect(select).toHaveDisplayValue("Default save");
   });
 
   it("creates a save linked to a chosen FM save file and shows only its name", async () => {
@@ -617,8 +616,10 @@ describe("snapshot panels", () => {
 
     await user.type(await screen.findByLabelText("New save"), "Archive");
     await user.click(screen.getByRole("button", { name: "Create save" }));
+    const select = screen.getByRole("combobox", { name: "Active save" });
+    await waitFor(() => expect(select).toHaveValue("2"));
     await user.click(
-      await screen.findByRole("button", { name: /^Delete save Archive/ }),
+      await screen.findByRole("button", { name: /^Delete save Default save/ }),
     );
     const dialog = screen.getByRole("dialog", { name: /^Delete save/ });
     expect(dialog).toHaveTextContent(
@@ -629,12 +630,13 @@ describe("snapshot panels", () => {
       within(dialog).getByRole("button", { name: "Delete save" }),
     );
 
-    await expect(
-      screen.getByRole("combobox", { name: "Active save" }),
-    ).toHaveValue("1");
-    expect(
-      screen.queryByRole("button", { name: /^Delete save Archive/ }),
-    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Delete save Default save/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(select).toHaveValue("2");
+    expect(select).toHaveDisplayValue("Archive");
   });
 
   it("distinguishes duplicate save names before deletion", async () => {
@@ -710,13 +712,22 @@ describe("snapshot panels", () => {
     const queryClient = renderPanels(onBeforeContextChange);
     await user.type(await screen.findByLabelText("New save"), "Archive");
     await user.click(screen.getByRole("button", { name: "Create save" }));
+    // Creating Archive activates it, which is itself a context change.
+    await screen.findByRole("button", { name: /^Delete save Archive/ });
+    await waitFor(() => expect(onBeforeContextChange).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        queryClient.isMutating({ mutationKey: playerResultContextMutationKey }),
+      ).toBe(0),
+    );
+    onBeforeContextChange.mockClear();
     let tauriWasCalled = false;
     observeSnapshotIpcCall("deleteSave", () => {
       tauriWasCalled = true;
     });
 
     await user.click(
-      await screen.findByRole("button", { name: /^Delete save Archive/ }),
+      await screen.findByRole("button", { name: /^Delete save Default save/ }),
     );
     await user.click(
       within(screen.getByRole("dialog", { name: /^Delete save/ })).getByRole(
@@ -738,8 +749,13 @@ describe("snapshot panels", () => {
 
     await user.type(await screen.findByLabelText("New save"), "Archive");
     await user.click(screen.getByRole("button", { name: "Create save" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Active save" }),
+      ).toHaveDisplayValue("Archive"),
+    );
     await user.click(
-      await screen.findByRole("button", { name: /^Delete save Default save/ }),
+      await screen.findByRole("button", { name: /^Delete save Archive/ }),
     );
     await user.click(
       within(screen.getByRole("dialog", { name: /^Delete save/ })).getByRole(
@@ -748,9 +764,14 @@ describe("snapshot panels", () => {
       ),
     );
 
-    await expect(
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Delete save Archive/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
       screen.getByRole("combobox", { name: "Active save" }),
-    ).toHaveDisplayValue("Archive");
+    ).toHaveDisplayValue("Default save");
   });
 
   it("replaces the final deleted save with a blank Default save", async () => {
@@ -848,6 +869,15 @@ describe("snapshot panels", () => {
 
     await user.type(await screen.findByLabelText("New save"), "Archive");
     await user.click(screen.getByRole("button", { name: "Create save" }));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Active save" })).toHaveValue(
+        "2",
+      ),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Active save" }),
+      "1",
+    );
     await user.click(
       await screen.findByRole("button", {
         name: /^Delete snapshot 2026-06-01/,
@@ -1096,9 +1126,11 @@ describe("snapshot panels", () => {
 
     await user.type(await screen.findByLabelText("New save"), "Archive");
     await user.click(screen.getByRole("button", { name: "Create save" }));
-    await screen.findByRole("button", {
-      name: "Delete save Archive (save 2)",
-    });
+    await screen.findByText(/42 players/);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Active save" }),
+      "1",
+    );
 
     await user.click(
       await screen.findByRole("button", {

@@ -10,13 +10,26 @@ import {
   withoutIdentityColumnIds,
 } from "./use-player-table-store";
 
-const DEFAULT_VISIBLE_PLAYER_TABLE_COLUMN_IDS = [
+const DEFAULT_SEARCH_COLUMN_IDS = [
   "age",
   "nationality",
   "height",
+  "position",
   "ca",
   "pa",
   "value",
+  "wage",
+  "contract_year",
+];
+const DEFAULT_SQUAD_COLUMN_IDS = [
+  "age",
+  "nationality",
+  "height",
+  "position",
+  "ca",
+  "pa",
+  "value",
+  "suggested_training",
 ];
 
 describe("usePlayerTableStore", () => {
@@ -31,15 +44,19 @@ describe("usePlayerTableStore", () => {
       "age",
       "nationality",
       "height",
+      "position",
       "ca",
       "pa",
       "value",
+      "wage",
+      "contract_year",
     ]);
     expect(layouts).not.toHaveProperty("moneyball-search");
     expect(layouts.squad.columnIds).toEqual([
       "age",
       "nationality",
       "height",
+      "position",
       "ca",
       "pa",
       "value",
@@ -492,22 +509,11 @@ describe("usePlayerTableStore", () => {
     store.removeColumn("search", "name");
 
     expect(usePlayerTableStore.getState().layouts.search).toMatchObject({
-      columnIds: [
-        "age",
-        "nationality",
-        "height",
-        "ca",
-        "pa",
-        "value",
-        "attr.Acceleration",
-      ],
+      columnIds: [...DEFAULT_SEARCH_COLUMN_IDS, "attr.Acceleration"],
       widths: { "attr.Acceleration": 360 },
     });
     expect(usePlayerTableStore.getState().layouts.squad).toEqual({
-      columnIds: [
-        ...DEFAULT_VISIBLE_PLAYER_TABLE_COLUMN_IDS,
-        "suggested_training",
-      ],
+      columnIds: DEFAULT_SQUAD_COLUMN_IDS,
       widths: {},
       identityWidth: 280,
     });
@@ -516,26 +522,32 @@ describe("usePlayerTableStore", () => {
   it("adds columns at the end of their table group when given the groups", () => {
     usePlayerTableStore
       .getState()
-      .addColumns("search", ["attr.Acceleration", "wage"], {
+      .addColumns("search", ["attr.Acceleration", "transfer_listed"], {
         groups: [
           { id: "profile", label: "Profile" },
           { id: "ability", label: "Ability" },
           { id: "market", label: "Market" },
         ],
         groupForColumn: (id) =>
-          ({ age: "profile", nationality: "profile", height: "profile" })[id] ??
-          (id === "value" || id === "wage" ? "market" : "ability"),
+          ["age", "nationality", "height", "position"].includes(id)
+            ? "profile"
+            : ["value", "wage", "contract_year", "transfer_listed"].includes(id)
+              ? "market"
+              : "ability",
       });
 
     expect(usePlayerTableStore.getState().layouts.search.columnIds).toEqual([
       "age",
       "nationality",
       "height",
+      "position",
       "ca",
       "pa",
       "attr.Acceleration",
       "value",
       "wage",
+      "contract_year",
+      "transfer_listed",
     ]);
   });
 
@@ -563,9 +575,9 @@ describe("usePlayerTableStore", () => {
       widths: {},
       identityWidth: 280,
     });
-    expect(usePlayerTableStore.getState().layouts.search.columnIds).toEqual([
-      ...DEFAULT_VISIBLE_PLAYER_TABLE_COLUMN_IDS,
-    ]);
+    expect(usePlayerTableStore.getState().layouts.search.columnIds).toEqual(
+      DEFAULT_SEARCH_COLUMN_IDS,
+    );
   });
 
   it("starts Shortlist with its recruitment context before score columns", () => {
@@ -620,38 +632,19 @@ describe("usePlayerTableStore", () => {
 
     store.moveColumn("search", "reputation", 0);
     expect(usePlayerTableStore.getState().layouts.search).toEqual({
-      columnIds: [
-        "reputation",
-        "age",
-        "nationality",
-        "height",
-        "ca",
-        "pa",
-        "value",
-      ],
+      columnIds: ["reputation", ...DEFAULT_SEARCH_COLUMN_IDS],
       widths: { reputation: 248 },
       identityWidth: 280,
     });
 
-    store.moveColumn("search", "reputation", 6);
+    store.moveColumn("search", "reputation", DEFAULT_SEARCH_COLUMN_IDS.length);
     expect(usePlayerTableStore.getState().layouts.search).toEqual({
-      columnIds: [
-        "age",
-        "nationality",
-        "height",
-        "ca",
-        "pa",
-        "value",
-        "reputation",
-      ],
+      columnIds: [...DEFAULT_SEARCH_COLUMN_IDS, "reputation"],
       widths: { reputation: 248 },
       identityWidth: 280,
     });
     expect(usePlayerTableStore.getState().layouts.squad).toEqual({
-      columnIds: [
-        ...DEFAULT_VISIBLE_PLAYER_TABLE_COLUMN_IDS,
-        "suggested_training",
-      ],
+      columnIds: DEFAULT_SQUAD_COLUMN_IDS,
       widths: {},
       identityWidth: 280,
     });
@@ -671,7 +664,7 @@ describe("usePlayerTableStore", () => {
     expect(usePlayerTableStore.getState().layouts.search).toEqual(before);
     store.moveColumn("search", "ca", 2.5);
     expect(usePlayerTableStore.getState().layouts.search).toEqual(before);
-    store.moveColumn("search", "ca", 3);
+    store.moveColumn("search", "ca", before.columnIds.indexOf("ca"));
 
     expect(usePlayerTableStore.getState().layouts.search).toEqual(before);
   });
@@ -688,7 +681,7 @@ describe("usePlayerTableStore", () => {
           layouts: {
             search: customSearch,
             squad: {
-              columnIds: [...DEFAULT_VISIBLE_PLAYER_TABLE_COLUMN_IDS],
+              columnIds: ["age", "nationality", "height", "ca", "pa", "value"],
               widths: {},
             },
             shortlist: {
@@ -1268,16 +1261,8 @@ describe("v8 identity migration (Commit 4)", () => {
   };
 
   const V8_DEFAULTS: Record<string, string[]> = {
-    search: ["age", "nationality", "height", "ca", "pa", "value"],
-    squad: [
-      "age",
-      "nationality",
-      "height",
-      "ca",
-      "pa",
-      "value",
-      "suggested_training",
-    ],
+    search: DEFAULT_SEARCH_COLUMN_IDS,
+    squad: DEFAULT_SQUAD_COLUMN_IDS,
     "staff-search": withoutIdentityColumnIds([
       ...DEFAULT_STAFF_TABLE_COLUMN_IDS,
     ]),

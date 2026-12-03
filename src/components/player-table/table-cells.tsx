@@ -1,5 +1,6 @@
 import { ScoreBadge } from "@/components/ui/score-badge/score-badge";
 import { formatMissable, formatMoney } from "@/utils/format";
+import { getPlayerMetric } from "@/utils/player-metrics";
 
 export const TABLE_TEXT_CELL_CLASS =
   "h-table-row-height-two-line max-w-0 truncate px-2 align-middle text-body-sm";
@@ -26,6 +27,35 @@ export function formatTableDynamicCell(
     return `${value} cm`;
   }
   return String(value);
+}
+
+/**
+ * A player column's value as the rest of the app shows it: a wage as money, a
+ * flag as Yes or No, and a closed choice by its label. Every other field reads
+ * as {@link formatTableDynamicCell} gives it.
+ */
+export function formatPlayerDynamicCell(
+  row: DynamicRow | undefined,
+  fieldId: string,
+): string {
+  const value = row?.dynamicValues?.[fieldId];
+  if (value === undefined || value === null) {
+    return formatTableDynamicCell(row, fieldId);
+  }
+  if (fieldId === "wage" && typeof value === "number") {
+    return formatMoney(value);
+  }
+  const metric = getPlayerMetric(fieldId);
+  if (metric?.kind === "boolean") {
+    return value === true || value === 1 ? "Yes" : "No";
+  }
+  if (metric?.kind === "enum" && typeof value === "string") {
+    return (
+      metric.enumOptions?.find((option) => option.value === value)?.label ??
+      value
+    );
+  }
+  return formatTableDynamicCell(row, fieldId);
 }
 
 export type PlayerBasicCellKey =

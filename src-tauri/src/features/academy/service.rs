@@ -557,7 +557,7 @@ pub fn list_candidates(
                    WHERE membership.save_id = ?3
                      AND membership.player_uid = p.uid
                )
-             ORDER BY p.name COLLATE NOCASE, p.uid
+             ORDER BY p.age IS NULL, p.age, p.name COLLATE NOCASE, p.uid
              LIMIT ?4",
             managed_club_owned_player_sql("p", "?1", "?3")
         ))
@@ -931,7 +931,9 @@ fn validate_member_outcome(
             let sale_fee_eur = input
                 .sale_fee_eur
                 .filter(|value| *value >= 0)
-                .ok_or_else(|| "Sale outcomes require a non-negative whole-euro fee".to_string())?;
+                .ok_or_else(|| {
+                    "Sale outcomes require a non-negative whole-pound fee".to_string()
+                })?;
             Ok(AcademyMemberOutcome {
                 status: AcademyMemberOutcomeStatus::Sold,
                 buying_club: Some(buying_club),
@@ -1778,6 +1780,50 @@ mod tests {
     }
 
     #[test]
+    fn candidates_list_the_youngest_first_and_unknown_ages_last() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let mut conn = open_migrated(&temp_dir.path().join("academy-candidate-order.db"));
+        let save_id = insert_save(&conn, "Academy save");
+        ingest_players(
+            &temp_dir,
+            &mut conn,
+            save_id,
+            "academy-candidate-order.json",
+            vec![
+                fixture_player(71, "Aaron Veteran", "Loan FC", "senior"),
+                fixture_player(72, "Unknown Age", "Loan FC", "senior"),
+                fixture_player(73, "Zed Prospect", "Loan FC", "youth"),
+                fixture_player(74, "bea Prospect", "Loan FC", "youth"),
+                fixture_player(75, "Carl Starter", "Loan FC", "senior"),
+            ],
+        );
+        for (uid, age) in [
+            (71, Some(31)),
+            (72, None),
+            (73, Some(15)),
+            (74, Some(15)),
+            (75, Some(22)),
+        ] {
+            conn.execute(
+                "UPDATE players SET age = ?1 WHERE uid = ?2",
+                params![age, uid],
+            )
+            .expect("set player age");
+        }
+        configure_managed_club(&conn, save_id);
+
+        let candidates = super::list_candidates(&conn, save_id, "").expect("list candidates");
+
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|candidate| candidate.player_uid)
+                .collect::<Vec<_>>(),
+            [74, 73, 75, 71, 72]
+        );
+    }
+
+    #[test]
     fn a_namesake_clubs_player_is_neither_a_candidate_nor_a_current_member() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let mut conn = open_migrated(&temp_dir.path().join("academy-namesake.db"));
@@ -2302,7 +2348,7 @@ mod tests {
         assert_eq!(invalid_sale, "Sale outcomes require a buying club");
         assert_eq!(
             negative_fee,
-            "Sale outcomes require a non-negative whole-euro fee"
+            "Sale outcomes require a non-negative whole-pound fee"
         );
         assert_eq!(
             released_with_sale_data,

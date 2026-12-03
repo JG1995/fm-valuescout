@@ -46,14 +46,14 @@ function MetricContribution({
         <span className="block break-words" title={contribution.metricKey}>
           {contribution.sourceLabel}
         </span>
-        <span className="block break-words text-[11px] text-on-surface-variant">
+        <span className="block break-words text-[12px] text-on-surface-variant">
           {contribution.metricKey} ·{" "}
           {contribution.direction === "lower"
             ? "Lower is better"
             : "Higher is better"}
         </span>
       </dt>
-      <dd className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-on-surface-variant">
+      <dd className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-on-surface-variant">
         <span>Weight {formatWeight(contribution.weight)}</span>
         {contribution.availableFromSource ? (
           <>
@@ -85,12 +85,12 @@ function RoleExplanation({
     <details className="mt-1 rounded-md bg-surface-container-low px-2">
       <summary className="cursor-pointer py-2 text-body-sm text-on-surface break-words focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary">
         <span className="font-medium">{role.displayName}</span>
-        <span className="ml-2 text-[11px] text-on-surface-variant">
+        <span className="ml-2 text-[12px] text-on-surface-variant">
           {rolePhaseLabel(role.phase)}
         </span>
       </summary>
       <div className="pb-2">
-        <p className="pb-1 text-[11px] text-on-surface-variant">
+        <p className="pb-1 text-[12px] text-on-surface-variant">
           Catalog v{catalogVersion} · ranked among{" "}
           {positionFamilyLabel(role.positionFamily).toLowerCase()}.
         </p>

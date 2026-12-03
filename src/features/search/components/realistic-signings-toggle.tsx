@@ -38,7 +38,7 @@ export function RealisticSigningsToggle({
   );
   const hint =
     clubName === null
-      ? "Choose your club in My Club to use this."
+      ? "Choose your club on the Squad page to use this."
       : `An estimate of who would join ${clubName}, from ability and reputation, not Football Manager's own check.`;
 
   return (

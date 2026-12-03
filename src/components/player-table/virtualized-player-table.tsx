@@ -4,6 +4,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query";
+import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ReactNode } from "react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -219,6 +220,16 @@ function TableRowView<TRow>({
 }
 
 /**
+ * The row last focused in each table and the history entry it was focused in,
+ * so coming Back to that entry returns focus to the row. A new visit is a new
+ * entry and starts unfocused.
+ */
+const lastFocusedRows = new Map<
+  string,
+  { historyKey: string; index: number }
+>();
+
+/**
  * Re-renders only when the row's data, position, or focus flags change, or
  * when the caller's memoized render inputs do, so scrolling renders just the
  * rows that enter the view.
@@ -250,9 +261,20 @@ export function ConfigurableVirtualizedTable<
   renderFixedCells,
 }: ConfigurableVirtualizedTableProps<TPage, TRow, TQueryKey>) {
   const parentRef = useRef<HTMLDivElement>(null);
+  // The table also renders without a router, in its own tests.
+  const router = useRouter({ warn: false }) as AnyRouter | undefined;
+  const historyKey = router?.history.location.state.__TSR_key;
   const [keyboardFocusIndex, setKeyboardFocusIndex] = useState(0);
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(
     null,
+  );
+  // The row to give focus back to after Back, once the restored scroll position
+  // has it on screen. It never scrolls the table itself.
+  const [returnFocusIndex, setReturnFocusIndex] = useState<number | null>(
+    () => {
+      const last = lastFocusedRows.get(testId);
+      return last && last.historyKey === historyKey ? last.index : null;
+    },
   );
   const virtualizer = useVirtualizer({
     count: total,
@@ -326,10 +348,17 @@ export function ConfigurableVirtualizedTable<
     },
     [isReplacementActive, total, virtualizer],
   );
-  const handleRowFocus = useCallback((index: number) => {
-    setPendingFocusIndex(null);
-    setKeyboardFocusIndex(index);
-  }, []);
+  const handleRowFocus = useCallback(
+    (index: number) => {
+      setPendingFocusIndex(null);
+      setReturnFocusIndex(null);
+      setKeyboardFocusIndex(index);
+      if (historyKey !== undefined) {
+        lastFocusedRows.set(testId, { historyKey, index });
+      }
+    },
+    [historyKey, testId],
+  );
   const handleRowBlur = useCallback(() => {
     setPendingFocusIndex(null);
   }, []);
@@ -410,6 +439,29 @@ export function ConfigurableVirtualizedTable<
     setPendingFocusIndex(null);
     row.focus();
   }, [isReplacementActive, pageData, pageSize, pendingFocusIndex, virtualizer]);
+
+  const returnFocusRow =
+    returnFocusIndex !== null &&
+    virtualRows.some((row) => row.index === returnFocusIndex)
+      ? rowAtIndex(pageData, pageSize, returnFocusIndex)
+      : undefined;
+  useEffect(() => {
+    if (returnFocusIndex === null) {
+      return;
+    }
+    if (returnFocusRow !== undefined && !isReplacementActive) {
+      setReturnFocusIndex(null);
+      setKeyboardFocusIndex(returnFocusIndex);
+      parentRef.current
+        ?.querySelector<HTMLElement>(`[data-index="${returnFocusIndex}"]`)
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    // Scroll restoration is immediate; a row still off screen after it stays
+    // unfocused, so later scrolling never moves focus.
+    const giveUp = window.setTimeout(() => setReturnFocusIndex(null), 1000);
+    return () => window.clearTimeout(giveUp);
+  }, [isReplacementActive, returnFocusIndex, returnFocusRow]);
 
   const visibleLoadedIndexes = virtualRows
     .map((row) => row.index)

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Modal } from "./modal";
 
 function DialogHarness({ conditional }: { conditional: boolean }) {
@@ -94,4 +94,37 @@ describe("Modal handoff", () => {
 
     expect(field).toHaveFocus();
   });
+});
+
+describe("Modal dismissal", () => {
+  it.each([
+    { variant: "form", dismissOnBackdrop: undefined, closes: false },
+    { variant: "destructive", dismissOnBackdrop: undefined, closes: false },
+    { variant: "informational", dismissOnBackdrop: undefined, closes: true },
+    { variant: "form", dismissOnBackdrop: true, closes: true },
+  ] as const)(
+    "a click outside a $variant dialog (dismissOnBackdrop: $dismissOnBackdrop) closes it: $closes",
+    async ({ variant, dismissOnBackdrop, closes }) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      render(
+        <Modal
+          open
+          title="Edit selection"
+          variant={variant}
+          dismissOnBackdrop={dismissOnBackdrop}
+          onClose={onClose}
+        >
+          <input aria-label="Selection" />
+        </Modal>,
+      );
+
+      await user.type(screen.getByLabelText("Selection"), "draft");
+      await user.click(screen.getByRole("button", { name: "Close dialog" }));
+
+      expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0);
+      await user.keyboard("{Escape}");
+      expect(onClose).toHaveBeenCalledTimes(closes ? 2 : 1);
+    },
+  );
 });

@@ -506,6 +506,7 @@ function renderColumnsControl({
 } = {}) {
   const onAddColumn = vi.fn();
   const onRemoveColumn = vi.fn();
+  const onResetColumns = vi.fn();
   render(
     <ConfigurableColumnsControl
       groups={groups}
@@ -514,9 +515,10 @@ function renderColumnsControl({
       configurable={configurable}
       onAddColumn={onAddColumn}
       onRemoveColumn={onRemoveColumn}
+      onResetColumns={onResetColumns}
     />,
   );
-  return { onAddColumn, onRemoveColumn };
+  return { onAddColumn, onRemoveColumn, onResetColumns };
 }
 
 async function openColumnsControl() {
@@ -527,6 +529,18 @@ async function openColumnsControl() {
 }
 
 describe("grouped columns control", () => {
+  it("resets to the default columns and stays open", async () => {
+    const { onResetColumns } = renderColumnsControl();
+    const { user, dialog } = await openColumnsControl();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reset columns" }),
+    );
+
+    expect(onResetColumns).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Columns" })).toBeVisible();
+  });
+
   it("lists optional analysis columns grouped per the same view map as the header", async () => {
     renderColumnsControl({ visibleColumnIds: ["ca"] });
     const { dialog } = await openColumnsControl();

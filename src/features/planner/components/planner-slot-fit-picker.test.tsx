@@ -98,6 +98,19 @@ describe("Planner slot picker", () => {
     ]);
   });
 
+  it("sends typing to the search box when the cell is occupied", async () => {
+    const user = userEvent.setup();
+    mockIPC(() => []);
+    renderPicker({ playerUid: 78, name: "Current Keeper", pinned: true });
+
+    const search = screen.getByRole("combobox", {
+      name: "Search for a replacement",
+    });
+    expect(search).toHaveFocus();
+    await user.keyboard("Res");
+    expect(search).toHaveValue("Res");
+  });
+
   it("pins the cell's player, or hands the cell back to Optimize", async () => {
     const user = userEvent.setup();
     const depth = resolvePlannerDepthIpcMock();

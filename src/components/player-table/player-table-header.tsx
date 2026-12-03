@@ -8,15 +8,18 @@ import {
   MoveLeft,
   MoveRight,
   Plus,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button/button";
 import { fieldClasses } from "@/components/ui/field/field-styles";
 import {
   groupsForMetrics,
   MetricPicker,
   type MetricPickerMetric,
 } from "@/components/ui/player-metric-picker";
+import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import {
   PLAYER_METRICS,
   PLAYER_TABLE_MAX_COLUMN_WIDTH,
@@ -702,6 +705,8 @@ export type ConfigurableColumnsControlProps = {
   configurable?: boolean;
   onAddColumn: (metricId: string) => void;
   onRemoveColumn: (metricId: string) => void;
+  /** Puts the table's default columns and widths back. */
+  onResetColumns?: () => void;
 };
 
 /**
@@ -720,6 +725,7 @@ export function ConfigurableColumnsControl({
   configurable = true,
   onAddColumn,
   onRemoveColumn,
+  onResetColumns,
 }: ConfigurableColumnsControlProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -800,14 +806,27 @@ export function ConfigurableColumnsControl({
             }
           }}
         >
-          <input
-            type="search"
-            aria-label="Search columns"
-            placeholder="Search columns…"
-            className={`${fieldClasses} w-full`}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <div className="flex items-center gap-1">
+            <input
+              type="search"
+              aria-label="Search columns"
+              placeholder="Search columns…"
+              className={`${fieldClasses} min-w-0 flex-1`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {onResetColumns ? (
+              <Tooltip content="Back to the default columns and widths.">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  icon={RotateCcw}
+                  aria-label="Reset columns"
+                  onClick={onResetColumns}
+                />
+              </Tooltip>
+            ) : null}
+          </div>
           {grouped.length === 0 ? (
             <p className="px-1 py-3 text-body-sm text-on-surface-variant">
               No columns match this search.

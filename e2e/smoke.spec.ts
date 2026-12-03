@@ -371,7 +371,7 @@ test.describe("application smoke", () => {
       [3440, 1440],
     ] as const) {
       await page.setViewportSize({ width, height });
-      for (const name of ["Preferences", "All boosts", "Graphics"]) {
+      for (const name of ["All boosts", "Graphics"]) {
         const section = main.getByRole("region", { name, exact: true });
         const box = await section.boundingBox();
         expect(box?.width).toBeLessThanOrEqual(672);
@@ -1091,7 +1091,7 @@ test.describe("application smoke", () => {
       "FM made 2 changes.",
     );
     await expect(dialog.getByRole("status")).toContainText(
-      "Riley Scout: Scout, First team, €3k a week",
+      "Riley Scout: Scout, First team, £3k a week",
     );
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
@@ -1454,7 +1454,7 @@ test.describe("application smoke", () => {
       const facts = main.getByRole("region", { name: "Ability", exact: true });
       await expect(facts.getByText("140", { exact: true })).toBeVisible();
       await expect(facts.getByText("160", { exact: true })).toBeVisible();
-      await expect(facts.getByText("€12.5M", { exact: true })).toBeVisible();
+      await expect(facts.getByText("£12.5M", { exact: true })).toBeVisible();
       for (const phase of ["ip", "oop"]) {
         const fit = main.getByTestId(`overview-tactical-fit-${phase}`);
         expect(
@@ -1699,7 +1699,7 @@ test.describe("application smoke", () => {
 
     const main = page.getByRole("main");
     await expect(
-      main.getByRole("heading", { level: 1, name: "My Club" }),
+      main.getByRole("heading", { level: 1, name: "Squad" }),
     ).toBeVisible();
     await expect(main.getByText("No data loaded for this save")).toBeVisible();
     await expect(
@@ -1718,7 +1718,7 @@ test.describe("application smoke", () => {
     await expect(
       page.getByRole("main").getByRole("heading", {
         level: 1,
-        name: "My Club",
+        name: "Tactic",
       }),
     ).toBeVisible();
   });
@@ -1731,7 +1731,7 @@ test.describe("application smoke", () => {
 
     const main = page.getByRole("main");
     await expect(
-      main.getByRole("heading", { level: 1, name: "My Club" }),
+      main.getByRole("heading", { level: 1, name: "Squad" }),
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Squad", exact: true }),
@@ -2248,11 +2248,11 @@ test.describe("application smoke", () => {
     const narrow = await leafGeometry();
     expect(narrow.scrollerBox).not.toBeNull();
     expect(narrow.tableBox).not.toBeNull();
-    // The 2072px wide layout overflows the 1280 viewport in the scroller.
+    // The 2032px wide layout overflows the 1280 viewport in the scroller.
     expect(narrow.dimensions.scrollWidth).toBeGreaterThan(
       narrow.dimensions.clientWidth,
     );
-    expect(Math.abs((narrow.tableBox?.width ?? 0) - 2072)).toBeLessThanOrEqual(
+    expect(Math.abs((narrow.tableBox?.width ?? 0) - 2032)).toBeLessThanOrEqual(
       1,
     );
 
@@ -2262,9 +2262,9 @@ test.describe("application smoke", () => {
     expect(wide.tableBox).not.toBeNull();
     expect(wide.theadBox).not.toBeNull();
     // Ultrawide reveals more columns instead of stretching cells: the
-    // table keeps its bounded 2072px width inside the wider scroller.
+    // table keeps its bounded 2032px width inside the wider scroller.
     expect(wide.visibleLeafColumns).toBeGreaterThan(narrow.visibleLeafColumns);
-    expect(Math.abs((wide.tableBox?.width ?? 0) - 2072)).toBeLessThanOrEqual(1);
+    expect(Math.abs((wide.tableBox?.width ?? 0) - 2032)).toBeLessThanOrEqual(1);
     expect(wide.tableBox?.width).toBeLessThanOrEqual(
       wide.dimensions.clientWidth + 1,
     );
@@ -2537,11 +2537,14 @@ test.describe("application smoke", () => {
         "Age",
         "Nationality",
         "Height",
+        "Position",
         "CA",
         "PA",
         "Agility",
         "Acceleration",
         "Value",
+        "Wage",
+        "Contract year",
       ]);
 
     await page.reload();
@@ -2566,11 +2569,14 @@ test.describe("application smoke", () => {
         "Age",
         "Nationality",
         "Height",
+        "Position",
         "CA",
         "PA",
         "Agility",
         "Acceleration",
         "Value",
+        "Wage",
+        "Contract year",
       ]);
     await expect(
       search.getByRole("separator", { name: "Resize Acceleration column" }),
@@ -3812,7 +3818,7 @@ test.describe("application smoke", () => {
     });
     const plannerHeading = main.getByRole("heading", {
       level: 1,
-      name: "My Club",
+      name: "Tactic",
     });
     await expect(
       page.getByRole("link", { name: "Tactic", exact: true }),

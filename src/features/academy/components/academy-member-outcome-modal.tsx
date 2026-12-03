@@ -228,7 +228,7 @@ export function AcademyMemberOutcomeModal({
               !Number.isInteger(parsedFee) ||
               parsedFee < 0
             ) {
-              setValidationError("Enter a non-negative whole-euro fee");
+              setValidationError("Enter a non-negative whole-pound fee");
               return;
             }
           }
@@ -328,7 +328,7 @@ export function AcademyMemberOutcomeModal({
             </div>
             <TextField
               disabled={mutation.isPending}
-              label="Sale fee (€)"
+              label="Sale fee (£)"
               min={0}
               step={1}
               type="number"

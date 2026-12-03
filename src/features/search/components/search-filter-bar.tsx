@@ -27,6 +27,8 @@ type SearchFilterBarProps = {
   rules: FilterRule[];
   combine: FilterCombineMode;
   onRulesChange: (rules: FilterRule[]) => void;
+  /** Removes every rule at once, which the page can make a step Back undoes. */
+  onClearAll: () => void;
   onApply: (rules: FilterRule[], combine: FilterCombineMode) => void;
   comparison?: MoneyballComparison;
   fieldRequest?: FilterFieldRequest | null;
@@ -52,6 +54,7 @@ export function SearchFilterBar({
   rules,
   combine,
   onRulesChange,
+  onClearAll,
   onApply,
   comparison,
   fieldRequest,
@@ -149,9 +152,7 @@ export function SearchFilterBar({
             />
           ) : undefined
         }
-        onClearAll={
-          appliedRules.length > 0 ? () => onRulesChange([]) : undefined
-        }
+        onClearAll={appliedRules.length > 0 ? onClearAll : undefined}
         columnsControl={columnsControl}
         datasetToggles={datasetToggles}
       />

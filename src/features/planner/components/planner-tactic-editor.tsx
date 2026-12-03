@@ -1,8 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CircleDashed } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button/button";
 import { useDoneFlash } from "@/components/ui/button/use-done-flash";
 import { Panel } from "@/components/ui/panel/panel";
+import { StatusChip } from "@/components/ui/status-chip/status-chip";
+import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import { type PlannerContext, plannerKeys } from "../api/planner-keys";
 import { savePlannerTactic } from "../api/save-planner-tactic";
 import type {
@@ -168,6 +171,44 @@ export function PlannerTacticEditor({
   });
 
   const validationError = validateTacticDraft(draft, options);
+  const dirty = !tacticEquals(draft, lastSavedTactic);
+  const canSave =
+    dirty &&
+    !validationError &&
+    !isActiveSaveUnavailable &&
+    !readOnly &&
+    !save.isPending;
+  const saveDraft = () => save.mutate({ context, tactic: draft });
+  const controlsRef = useRef<HTMLElement>(null);
+  const saveShortcutRef = useRef<(() => void) | null>(null);
+  saveShortcutRef.current = canSave ? saveDraft : null;
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== "s"
+      ) {
+        return;
+      }
+      // My Club keeps hidden workspaces mounted; only the visible editor owns
+      // the shortcut.
+      const controls = controlsRef.current;
+      if (!controls || controls.closest("[hidden]")) {
+        return;
+      }
+      // Taken even with nothing to save, so the WebView never offers to save
+      // the page instead.
+      event.preventDefault();
+      saveShortcutRef.current?.();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
   const selectedLane = draft.lanes.find(
     (lane) => lane.laneId === selectedLaneId,
   );
@@ -305,6 +346,7 @@ export function PlannerTacticEditor({
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <section
+          ref={controlsRef}
           className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-outline-variant px-4 py-2"
           aria-label="Tactic controls"
         >
@@ -366,17 +408,30 @@ export function PlannerTacticEditor({
             ) : null}
           </div>
 
-          <Button
-            disabled={
-              Boolean(validationError) || isActiveSaveUnavailable || readOnly
-            }
-            loading={save.isPending}
-            loadingLabel="Saving…"
-            done={saved}
-            onClick={() => save.mutate({ context, tactic: draft })}
-          >
-            Save tactic
-          </Button>
+          {dirty ? (
+            <span role="status">
+              <StatusChip tone="warning" icon={CircleDashed}>
+                Unsaved
+              </StatusChip>
+            </span>
+          ) : null}
+          <Tooltip content="Ctrl+S">
+            <Button
+              aria-keyshortcuts="Control+S"
+              disabled={
+                !dirty ||
+                Boolean(validationError) ||
+                isActiveSaveUnavailable ||
+                readOnly
+              }
+              loading={save.isPending}
+              loadingLabel="Saving…"
+              done={saved}
+              onClick={saveDraft}
+            >
+              Save tactic
+            </Button>
+          </Tooltip>
         </section>
 
         <div className="grid min-h-0 min-w-0 flex-1 gap-4 p-4 lg:grid-cols-[11rem_minmax(0,1fr)_21rem] 2xl:grid-cols-[19rem_minmax(0,1fr)_27rem]">

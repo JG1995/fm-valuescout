@@ -9,11 +9,11 @@ import {
 } from "./filter-registry";
 import { MAX_FILTER_RULES } from "./search-url-search";
 
-/** The oldest age an applied saved filter or tactic slot searches by default. */
+/** The oldest age an applied tactic slot searches by default. */
 export const RECRUITING_MAX_AGE = 28;
 
 /**
- * An applied saved filter or tactic slot with the recruiting defaults: only
+ * An applied tactic slot's filters with the recruiting defaults: only
  * realistic signings, aged 28 or under. A default the filter already has a
  * rule on stays out, so a filter for older players still finds them. A filter
  * that matches any of its rules gains none, because each would widen it.

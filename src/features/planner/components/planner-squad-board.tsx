@@ -312,7 +312,7 @@ export function PlannerSquadBoard({
             <th
               rowSpan={2}
               scope="col"
-              className="sticky top-0 left-0 z-30 h-table-header-height w-52 max-w-52 min-w-52 border-b border-r border-outline-variant bg-surface-container-lowest px-3 text-label-md text-on-surface"
+              className="sticky top-0 left-0 z-30 h-table-header-height w-52 max-w-52 min-w-52 2xl:w-72 2xl:max-w-72 2xl:min-w-72 border-b border-r border-outline-variant bg-surface-container-lowest px-3 text-label-md text-on-surface"
             >
               Tactical slot
             </th>
@@ -390,7 +390,7 @@ export function PlannerSquadBoard({
                 <th
                   id={`${idPrefix}-position-${lane.laneId}`}
                   scope="row"
-                  className="sticky left-0 z-10 h-table-row-height-two-line w-52 max-w-52 min-w-52 border-b border-r border-outline-variant bg-surface-container px-3 py-1.5 align-middle"
+                  className="sticky left-0 z-10 h-table-row-height-two-line w-52 max-w-52 min-w-52 2xl:w-72 2xl:max-w-72 2xl:min-w-72 border-b border-r border-outline-variant bg-surface-container px-3 py-1.5 align-middle"
                 >
                   <span className="block min-w-0 text-body-sm text-on-surface-variant">
                     <span

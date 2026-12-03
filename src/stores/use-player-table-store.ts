@@ -185,6 +185,7 @@ function defaultColumnIds(table: PlayerTableId): string[] {
       "age",
       "nationality",
       "height",
+      "position",
       "ca",
       "pa",
       "value",
@@ -192,7 +193,17 @@ function defaultColumnIds(table: PlayerTableId): string[] {
     ];
   }
   if (table === "search") {
-    return ["age", "nationality", "height", "ca", "pa", "value"];
+    return [
+      "age",
+      "nationality",
+      "height",
+      "position",
+      "ca",
+      "pa",
+      "value",
+      "wage",
+      "contract_year",
+    ];
   }
   if (table === "staff-shortlist") {
     return withoutIdentityColumnIds(DEFAULT_STAFF_SHORTLIST_COLUMN_IDS);

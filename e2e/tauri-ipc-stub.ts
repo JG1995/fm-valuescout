@@ -1146,7 +1146,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
               id: nextSaveId,
               contextToken: "save-token-" + nextSaveId,
               name: args?.name ?? "New save",
-              isActive: false,
+              isActive: true,
               createdAtUtc: "2026-07-28T16:00:00.000Z",
               updatedAtUtc: "2026-07-28T16:00:00.000Z",
               linkedSaveFileName: args?.saveFilePath
@@ -1155,6 +1155,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
               playerShortlists: [],
             };
             nextSaveId += 1;
+            saves = saves.map((save) => ({ ...save, isActive: false }));
             saves.push(created);
             return created;
           }

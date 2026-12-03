@@ -1,11 +1,19 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button/button";
 import { Modal } from "@/components/ui/modal/modal";
 import { optimizeStaffAssignments } from "../api/optimize-staff-assignments";
 import { setStaffAssignmentSkip } from "../api/set-staff-assignment-skip";
 import { staffAssignmentTargetsQueryOptions } from "../api/staff-assignment-targets-query-options";
+import { staffKeys } from "../api/staff-keys";
 import type {
   StaffAssignmentContext,
   StaffAssignmentOptimization,
@@ -46,6 +54,12 @@ type PresentedResult = {
   value: StaffAssignmentOptimization;
 };
 
+// The last result outlives the page in the query cache, so a Staff Profile
+// visit opened from the results can come back to them.
+type KeptResult = PresentedResult & { reopen: boolean };
+
+const keptResultKey = staffKeys.assignmentResult();
+
 const NO_SHORTLIST_MESSAGE =
   "Shortlist staff in FM, save the game, then use Load Data.";
 
@@ -82,7 +96,7 @@ function setupMessage(result: StaffAssignmentOptimization) {
     case "no_current_snapshot":
       return "This save has no data yet. Use Load Data first.";
     case "no_managed_club":
-      return "Choose your club in My Club first.";
+      return "Choose your club on the Squad page first.";
     case "no_shortlist":
       return NO_SHORTLIST_MESSAGE;
     case "ready":
@@ -98,11 +112,17 @@ export function StaffAssignmentOptimizer({
   onReviewShortlist = () => {},
   onOpenStaff = () => {},
 }: StaffAssignmentOptimizerProps) {
+  const queryClient = useQueryClient();
   const targetsQuery = useQuery(
     staffAssignmentTargetsQueryOptions(context, contextKey),
   );
+  const [kept] = useState(
+    () => queryClient.getQueryData<KeptResult | null>(keptResultKey) ?? null,
+  );
+  const reopenKept = kept?.reopen === true && kept.contextKey === contextKey;
+  const optimizeButtonId = useId();
   const [modalOpen, setModalOpen] = useState(false);
-  const [resultsOpen, setResultsOpen] = useState(false);
+  const [resultsOpen, setResultsOpen] = useState(reopenKept);
   const [fmChangesOpen, setFmChangesOpen] = useState(false);
   const [resultsReturnFocus, setResultsReturnFocus] =
     useState<HTMLElement | null>(null);
@@ -114,7 +134,7 @@ export function StaffAssignmentOptimizer({
   const previousContextUnavailable = useRef(contextUnavailable);
   const requestGeneration = useRef(0);
   const [targetSavePending, setTargetSavePending] = useState(false);
-  const [result, setResult] = useState<PresentedResult | null>(null);
+  const [result, setPresentedResult] = useState<PresentedResult | null>(kept);
   const [error, setError] = useState<string | null>(null);
   const [modalStatus, setModalStatus] = useState<StaffAssignmentModalStatus>({
     saved: false,
@@ -122,6 +142,28 @@ export function StaffAssignmentOptimizer({
   });
   currentContext.current = context;
   currentContextKey.current = contextKey;
+
+  const setResult = useCallback(
+    (next: PresentedResult | null) => {
+      setPresentedResult(next);
+      const kept: KeptResult | null = next && { ...next, reopen: false };
+      queryClient.setQueryData<KeptResult | null>(keptResultKey, kept);
+    },
+    [queryClient],
+  );
+
+  // Only the first return from a Staff Profile reopens the results.
+  useEffect(() => {
+    queryClient.setQueryData<KeptResult | null>(keptResultKey, (previous) =>
+      previous?.reopen ? { ...previous, reopen: false } : previous,
+    );
+  }, [queryClient]);
+
+  useLayoutEffect(() => {
+    if (reopenKept) {
+      setResultsReturnFocus(document.getElementById(optimizeButtonId));
+    }
+  }, [reopenKept, optimizeButtonId]);
 
   const optimize = useMutation({
     mutationFn: (request: OptimizeRequest) =>
@@ -190,7 +232,7 @@ export function StaffAssignmentOptimizer({
     setModalStatus({ saved: false, error: null });
     setResultsOpen(false);
     resetOptimize();
-  }, [resetOptimize]);
+  }, [resetOptimize, setResult]);
 
   const runOptimize = () => {
     resetOutcome();
@@ -315,6 +357,7 @@ export function StaffAssignmentOptimizer({
           onStatusChange={handleModalStatusChange}
         />
         <Button
+          id={optimizeButtonId}
           aria-describedby={
             optimizeDisabledReason || needsSummary
               ? "assignment-readiness"
@@ -375,6 +418,10 @@ export function StaffAssignmentOptimizer({
             }}
             onOpenStaff={(uid) => {
               setResultsOpen(false);
+              queryClient.setQueryData<KeptResult | null>(
+                keptResultKey,
+                (previous) => previous && { ...previous, reopen: true },
+              );
               onOpenStaff(uid);
             }}
             onSetSkip={(uid, skipped) => {

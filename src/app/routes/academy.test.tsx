@@ -325,7 +325,7 @@ describe("academy route", () => {
     ).toHaveTextContent("—");
     expect(
       within(outcomes).getByTestId("academy-stat-sale-income"),
-    ).toHaveTextContent("€0");
+    ).toHaveTextContent("£0");
     expect(
       within(outcomes).getByTestId("academy-stat-goals"),
     ).toHaveTextContent("—");
@@ -374,7 +374,7 @@ describe("academy route", () => {
       name: "Open Class of 2026",
     });
     await waitFor(() => expect(card).toHaveTextContent("1 graduate"));
-    expect(card).toHaveTextContent("€120k sale income");
+    expect(card).toHaveTextContent("£120k sale income");
   });
 
   it("renders nullable career columns and applies the exact graduation rule", async () => {
@@ -423,6 +423,47 @@ describe("academy route", () => {
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 
+  it("lists the graduates among members whose career appearances are known", async () => {
+    await loadConfiguredSave();
+    setAcademyClasses([{ id: 7, classYear: 2026, memberCount: 2 }]);
+    setAcademyClassMembers(7, [
+      academyMember({
+        playerUid: 77,
+        lastKnownName: "Known graduate",
+        reportedCareerAppearances: 3,
+      }),
+      academyMember({ playerUid: 78, lastKnownName: "Unknown career" }),
+    ]);
+    renderAcademyRoute("/academy?view=graduates");
+
+    const table = await screen.findByRole("table", {
+      name: "Youth Academy graduates",
+    });
+    expect(within(table).getByText("Known graduate")).toBeInTheDocument();
+    expect(within(table).queryByText("Unknown career")).toBeNull();
+  });
+
+  it("shows no graduates yet for classes without members", async () => {
+    await loadConfiguredSave();
+    setAcademyClasses([{ id: 7, classYear: 2026, memberCount: 0 }]);
+    renderAcademyRoute("/academy?view=graduates");
+
+    expect(await screen.findByText("No graduates yet")).toBeInTheDocument();
+  });
+
+  it("reports graduate data unavailable when no member has known career appearances", async () => {
+    await loadConfiguredSave();
+    setAcademyClasses([{ id: 7, classYear: 2026, memberCount: 1 }]);
+    setAcademyClassMembers(7, [
+      academyMember({ playerUid: 78, lastKnownName: "Unknown career" }),
+    ]);
+    renderAcademyRoute("/academy?view=graduates");
+
+    expect(
+      await screen.findByText("Graduate data unavailable"),
+    ).toBeInTheDocument();
+  });
+
   it("supports keyboard navigation across Academy workspaces", async () => {
     const user = userEvent.setup();
     await loadConfiguredSave();
@@ -451,7 +492,7 @@ describe("academy route", () => {
     const user = userEvent.setup();
     await loadConfiguredSave();
     setAcademyClasses([]);
-    renderAcademyRoute();
+    const { router } = renderAcademyRoute();
 
     await user.click(
       await screen.findByRole("button", { name: "Create class" }),
@@ -469,7 +510,39 @@ describe("academy route", () => {
       within(dialog).getByRole("button", { name: "Create class" }),
     );
 
-    expect(await screen.findByText("Class of 2025")).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText("Class of 2025")).length,
+    ).toBeGreaterThan(0);
+    expect(router.state.location.search).toEqual({ view: "class", classId: 1 });
+  });
+
+  it("opens a newly created class in the Class workspace", async () => {
+    const user = userEvent.setup();
+    await loadConfiguredSave();
+    setAcademyClasses([{ id: 7, classYear: 2026, memberCount: 0 }]);
+    const { router } = renderAcademyRoute();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Create class" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create academy class",
+    });
+    const year = within(dialog).getByRole("spinbutton", { name: "Class year" });
+    await user.clear(year);
+    await user.type(year, "2025");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create class" }),
+    );
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(
+      await screen.findByRole("tab", { name: "Class", selected: true }),
+    ).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ view: "class", classId: 8 });
+    expect(
+      screen.getByRole("button", { name: "Add players" }),
+    ).toBeInTheDocument();
   });
 
   it("requires confirmation before deleting a class", async () => {
@@ -697,6 +770,24 @@ describe("academy route", () => {
         screen.getByRole("tabpanel", { name: "Class", hidden: true }),
       ).getByTestId("academy-stat-tracked-players"),
     ).toHaveTextContent("1");
+
+    const search = within(dialog).getByRole("combobox", {
+      name: "Search managed-club players",
+    });
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(search).toHaveValue("");
+    expect(
+      await within(dialog).findByRole("option", { name: /Club midfielder/i }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(dialog).queryByRole("option", { name: /Club prospect/i }),
+    ).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByRole("cell", { name: "Club midfielder" }),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   it("renders only playable Academy positions from complete nullable maps", async () => {
@@ -991,7 +1082,7 @@ describe("academy route", () => {
       }),
     ).toBeNull();
     await user.type(
-      within(dialog).getByRole("spinbutton", { name: "Sale fee (€)" }),
+      within(dialog).getByRole("spinbutton", { name: "Sale fee (£)" }),
       "250000",
     );
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));
@@ -999,7 +1090,7 @@ describe("academy route", () => {
     expect(
       await within(
         screen.getByRole("row", { name: /^Moved prospect Sold to Other FC/ }),
-      ).findByText("€250k"),
+      ).findByText("£250k"),
     ).toBeInTheDocument();
   });
 
@@ -1083,7 +1174,7 @@ describe("academy route", () => {
       await within(dialog).findByRole("option", { name: "Rovers FC" }),
     );
     const fee = within(dialog).getByRole("spinbutton", {
-      name: "Sale fee (€)",
+      name: "Sale fee (£)",
     });
     await user.type(fee, "1250000");
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));
@@ -1094,7 +1185,7 @@ describe("academy route", () => {
         screen.getByRole("row", {
           name: /^Club prospect Sold to Rovers FC/,
         }),
-      ).getByText("€1.3M"),
+      ).getByText("£1.3M"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 3, name: "Sold (1)" }),
@@ -1172,7 +1263,7 @@ describe("academy route", () => {
       "Rovers FC",
     );
     await user.type(
-      within(dialog).getByRole("spinbutton", { name: "Sale fee (€)" }),
+      within(dialog).getByRole("spinbutton", { name: "Sale fee (£)" }),
       "1000000",
     );
     await user.click(within(dialog).getByRole("button", { name: "Save sale" }));
@@ -1258,6 +1349,8 @@ describe("academy route", () => {
     expect(
       await screen.findByRole("cell", { name: "Club prospect" }),
     ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     await user.click(trigger);
     const reopened = await screen.findByRole("dialog", {

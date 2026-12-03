@@ -9,7 +9,8 @@ import {
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useTrainingExclusions } from "../stores/use-training-exclusions";
 import type {
   FmTraining,
   FmTrainingLane,
@@ -263,6 +264,14 @@ const developmentPlan: FmTraining = {
   ],
 };
 
+/** The save, snapshot, and managed club the workspace is open in. */
+type TrainingContext = { saveId: number; snapshotId: number; clubName: string };
+const firstContext: TrainingContext = {
+  saveId: 1,
+  snapshotId: 11,
+  clubName: "Example FC",
+};
+
 /**
  * Renders the workspace over `training`. A change to what training follows or
  * to a development slot is recorded, and the plan read after it is `changed`.
@@ -271,6 +280,7 @@ function renderTraining(
   training: FmTraining,
   result: FmTrainingResult | null = null,
   changed: FmTraining = training,
+  context: TrainingContext = firstContext,
 ) {
   const applied: unknown[] = [];
   const changes: unknown[] = [];
@@ -301,7 +311,9 @@ function renderTraining(
         path: "/",
         component: () => (
           <TrainingWorkspace
-            activeSaveId={1}
+            activeSaveId={context.saveId}
+            snapshotId={context.snapshotId}
+            clubName={context.clubName}
             disabled={false}
             onDevelopmentChanged={onDevelopmentChanged}
           />
@@ -311,7 +323,7 @@ function renderTraining(
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  render(
+  const view = render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -321,7 +333,7 @@ function renderTraining(
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  return { applied, changes, onDevelopmentChanged };
+  return { applied, changes, onDevelopmentChanged, unmount: view.unmount };
 }
 
 async function row(name: string) {
@@ -331,6 +343,10 @@ async function row(name: string) {
 }
 
 describe("Training workspace", () => {
+  beforeEach(() => {
+    useTrainingExclusions.setState(useTrainingExclusions.getInitialState());
+  });
+
   it("lists each player's training under his squad and string", async () => {
     renderTraining(plan);
 
@@ -469,6 +485,42 @@ describe("Training workspace", () => {
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("FM took the training for 3 players.");
     expect(status.firstElementChild).toHaveClass("sr-only");
+  });
+
+  it("keeps the unticked players until the save, snapshot, or club changes", async () => {
+    const user = userEvent.setup();
+    const prospect = () =>
+      screen.findByRole("checkbox", {
+        name: "Set training for Unplaced Prospect",
+      });
+    const untickProspect = async () => {
+      const { unmount } = renderTraining(plan);
+      await user.click(await prospect());
+      unmount();
+    };
+
+    // Back from a profile: the workspace opens again in the same context.
+    await untickProspect();
+    const again = renderTraining(plan);
+    expect(await prospect()).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Apply training in FM (3)" }),
+    ).toBeEnabled();
+    again.unmount();
+
+    for (const context of [
+      { ...firstContext, snapshotId: 12 },
+      { ...firstContext, saveId: 2 },
+      { ...firstContext, clubName: "Other FC" },
+    ]) {
+      await untickProspect();
+      const changed = renderTraining(plan, null, plan, context);
+      expect(await prospect()).toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "Apply training in FM (4)" }),
+      ).toBeEnabled();
+      changed.unmount();
+    }
   });
 
   it("explains why the training cannot be set and blocks it", async () => {

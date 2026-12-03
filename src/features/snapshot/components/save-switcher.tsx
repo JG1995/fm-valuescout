@@ -184,11 +184,23 @@ export function SaveSwitcher({
     : null;
 
   const [newSaveFilePath, setNewSaveFilePath] = useState<string | null>(null);
+  // A new save becomes the active one, so creating it changes the context as a
+  // switch does.
   const create = useMutation({
-    mutationFn: ({ name, path }: { name: string; path: string | null }) =>
-      createSave(name, path),
+    mutationKey: playerResultContextMutationKey,
+    mutationFn: async ({
+      name,
+      path,
+    }: {
+      name: string;
+      path: string | null;
+    }) => {
+      await onBeforeContextChange();
+      return createSave(name, path);
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: snapshotKeys.saves() });
+      void queryClient.invalidateQueries({ queryKey: snapshotKeys.all });
+      onCurrentContextChanged?.();
     },
   });
   const createFileError =

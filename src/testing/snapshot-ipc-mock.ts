@@ -687,14 +687,15 @@ export function resolveCreateSaveIpcMock(args: unknown) {
     id: nextSaveId,
     contextToken: `save-token-${nextSaveId}`,
     name,
-    isActive: false,
+    isActive: true,
     createdAtUtc: "2026-07-28T16:00:00.000Z",
     updatedAtUtc: "2026-07-28T16:00:00.000Z",
     linkedSaveFileName: validatedSaveFileName(argString(args, "saveFilePath")),
     playerShortlists: [],
   };
   nextSaveId += 1;
-  saves = [...saves, created];
+  // A new save becomes the active one, as in the backend.
+  saves = [...saves.map((save) => ({ ...save, isActive: false })), created];
   return created;
 }
 

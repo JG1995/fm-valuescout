@@ -25,8 +25,9 @@ export function AcademyClassCreationModal({
   const [validationError, setValidationError] = useState<string | undefined>();
   const create = useMutation({
     mutationFn: () => createAcademyClass(Number(year)),
-    onSuccess: (academyClass) => {
-      void queryClient.invalidateQueries({ queryKey: academyKeys.classes() });
+    onSuccess: async (academyClass) => {
+      // The class list must hold the new class before a caller opens it.
+      await queryClient.invalidateQueries({ queryKey: academyKeys.classes() });
       onCreated(academyClass);
     },
   });

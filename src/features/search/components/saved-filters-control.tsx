@@ -1,9 +1,11 @@
-import { Bookmark, Pencil, Trash2 } from "lucide-react";
+import { Bookmark, Pencil, Trash2, Undo2 } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button/button";
 import { TextField } from "@/components/ui/field/text-field";
 import { Modal } from "@/components/ui/modal/modal";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
+import { useAnchoredPopover } from "@/components/ui/use-anchored-popover";
+import { tacticColumnId } from "@/utils/tactic-ids";
 import {
   type SavedFilter,
   type SavedFilterColumnsChoice,
@@ -40,12 +42,16 @@ type SavedFiltersControlProps = {
   realisticAvailable: boolean;
   /** Search's current columns. */
   columnIds: readonly string[];
-  /** `columnIds` replaces Search's columns; without it, the rules' columns are added. */
+  /**
+   * `columnIds` replaces Search's columns; without it, the rules' columns are
+   * added. `sortColumnId` becomes the sort, best first, and is shown.
+   */
   onApply: (
     rules: FilterRule[],
     combine: FilterCombineMode,
     comparison: MoneyballComparison,
     columnIds?: readonly string[],
+    sortColumnId?: string,
   ) => void;
 };
 
@@ -55,6 +61,8 @@ type FilterSet = {
   combine: FilterCombineMode;
   comparison: MoneyballComparison;
   columnIds: string[];
+  /** A slot's own Role Score column, so its best fit lists first. */
+  sortColumnId?: string;
 };
 
 function sameColumns(left: readonly string[], right: readonly string[]) {
@@ -67,9 +75,10 @@ const ROW_BUTTON =
 /**
  * Saves the applied filters under a name and applies a saved set or a tactic
  * slot's recruitment filters. Applying replaces the current filters, how they
- * combine, and Percentiles vs, adds the recruiting defaults, and asks whether
- * to replace the columns too, unless they already match or the answer is
- * remembered for the session.
+ * combine, and Percentiles vs, and asks whether to replace the columns too,
+ * unless they already match or the answer is remembered for the session. A
+ * saved set applies exactly what was saved; a slot adds the recruiting
+ * defaults. A deleted set stays in the panel, to restore, until it closes.
  */
 export function SavedFiltersControl({
   rules,
@@ -95,8 +104,22 @@ export function SavedFiltersControl({
   );
   const [asking, setAsking] = useState<FilterSet | null>(null);
   const [dontAskAgain, setDontAskAgain] = useState(false);
+  // Deletes wait for the panel to close, so each can be taken back until then.
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  const deletingRef = useRef(deleting);
+  deletingRef.current = deleting;
+  const [restoredId, setRestoredId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  // The panel is wider than its button, which the toolbar can wrap to the
+  // window's left edge; the hook keeps the whole panel inside the window.
+  const {
+    anchorRef: buttonRef,
+    popoverRef,
+    popover,
+  } = useAnchoredPopover<HTMLButtonElement>(open, {
+    maxHeight: 448,
+    minWidth: 320,
+  });
   const panelId = useId();
   const applied = completeFilterRules(rules);
   const replaces = savedFilters.some(
@@ -118,22 +141,33 @@ export function SavedFiltersControl({
       document.removeEventListener("pointerdown", handlePointerDown, true);
   }, [open]);
 
+  useEffect(() => {
+    const removeDeleted = () => {
+      for (const id of deletingRef.current) {
+        remove(id);
+      }
+    };
+    if (!open && deletingRef.current.size > 0) {
+      removeDeleted();
+      setDeleting(new Set());
+      setRestoredId(null);
+    }
+    // Leaving the page with the panel open closes it too.
+    return open ? removeDeleted : undefined;
+  }, [open, remove]);
+
   const close = () => {
     setOpen(false);
     setRenaming(null);
     buttonRef.current?.focus();
   };
   const finishApply = (set: FilterSet, choice: SavedFilterColumnsChoice) => {
-    const defaulted = withRecruitingDefaults({
-      rules: set.rules,
-      combine: set.combine,
-      realisticAvailable,
-    });
     onApply(
-      defaulted.rules,
-      defaulted.combine,
+      set.rules,
+      set.combine,
       set.comparison,
       choice === "replace" ? set.columnIds : undefined,
+      set.sortColumnId,
     );
   };
   const applySet = (set: FilterSet) => {
@@ -177,6 +211,19 @@ export function SavedFiltersControl({
       combine,
       comparison,
     });
+    // Saving over a deleted set's name keeps the new one.
+    setDeleting(
+      (previous) =>
+        new Set(
+          savedFilters
+            .filter(
+              (saved) =>
+                previous.has(saved.id) &&
+                saved.name.toLowerCase() !== name.trim().toLowerCase(),
+            )
+            .map((saved) => saved.id),
+        ),
+    );
     setName("");
   };
   const submitRename = (event: FormEvent) => {
@@ -205,10 +252,12 @@ export function SavedFiltersControl({
       </button>
       {open ? (
         <div
+          ref={popoverRef}
+          popover={popover}
           id={panelId}
           role="dialog"
           aria-label="Saved filters"
-          className="absolute right-0 top-full z-30 mt-1 max-h-[28rem] w-80 animate-pop space-y-3 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 text-left shadow-overlay"
+          className="absolute right-0 top-full z-30 m-0 mt-1 max-h-[28rem] w-80 space-y-3 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 text-left shadow-overlay"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -257,6 +306,30 @@ export function SavedFiltersControl({
                         </Button>
                       </form>
                     </li>
+                  ) : deleting.has(saved.id) ? (
+                    <li key={saved.id} className="flex items-center gap-1">
+                      <span className="min-w-0 flex-1 truncate px-2 py-1 text-body-md text-on-surface-variant line-through">
+                        {saved.name}
+                      </span>
+                      <Button
+                        // Keyed so it mounts, and takes focus, in place of
+                        // the Delete button that had it.
+                        key="restore"
+                        variant="ghost"
+                        size="icon"
+                        icon={Undo2}
+                        aria-label={`Restore ${saved.name}`}
+                        autoFocus
+                        onClick={() => {
+                          setDeleting((previous) => {
+                            const next = new Set(previous);
+                            next.delete(saved.id);
+                            return next;
+                          });
+                          setRestoredId(saved.id);
+                        }}
+                      />
+                    </li>
                   ) : (
                     <li key={saved.id} className="flex items-center gap-1">
                       <button
@@ -265,6 +338,8 @@ export function SavedFiltersControl({
                         title={`${saved.filters.length} ${
                           saved.filters.length === 1 ? "filter" : "filters"
                         }`}
+                        // biome-ignore lint/a11y/noAutofocus: focus returns to the set that was just restored.
+                        autoFocus={restoredId === saved.id}
                         onClick={() => applySaved(saved)}
                       >
                         {saved.name}
@@ -283,7 +358,12 @@ export function SavedFiltersControl({
                         size="icon"
                         icon={Trash2}
                         aria-label={`Delete ${saved.name}`}
-                        onClick={() => remove(saved.id)}
+                        onClick={() => {
+                          setRestoredId(null);
+                          setDeleting(
+                            (previous) => new Set([...previous, saved.id]),
+                          );
+                        }}
                       />
                     </li>
                   ),
@@ -305,13 +385,21 @@ export function SavedFiltersControl({
                       aria-label={`${preset.label} slot: ${preset.description}`}
                       onClick={() =>
                         applySet({
-                          rules: preset.rules,
-                          combine: "and",
+                          // A slot recruits: realistic signings aged 28 or
+                          // under, unless its own filters say otherwise.
+                          ...withRecruitingDefaults({
+                            rules: preset.rules,
+                            combine: "and",
+                            realisticAvailable,
+                          }),
                           comparison: preset.comparison,
                           columnIds: savedFilterColumnIds(
                             preset.rules,
                             preset.laneId,
                           ),
+                          sortColumnId:
+                            tacticColumnId("current", preset.laneId) ??
+                            undefined,
                         })
                       }
                     >

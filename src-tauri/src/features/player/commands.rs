@@ -1379,7 +1379,7 @@ mod tests {
 
             assert_eq!(
                 error,
-                "a player or staff boost is already in progress; wait for it to finish"
+                "Football Manager is still handling another request; wait for it to finish"
             );
             Err(PlayerBoostError::SnapshotSync {
                 message: "FM may have changed before this result was verified".to_string(),

@@ -605,6 +605,9 @@ function PlayerProfileRoute() {
   const defaultAnalysisView = useMoneyballPreferences(
     (state) => state.defaultAnalysisView,
   );
+  const rememberAnalysisView = useMoneyballPreferences(
+    (state) => state.setDefaultAnalysisView,
+  );
   const navigate = Route.useNavigate();
   const uid = parseUid(uidParam);
   const section = resolveProfileSection({
@@ -623,6 +626,9 @@ function PlayerProfileRoute() {
     });
   };
   const onSectionChange = (next: ProfileSection, restoreFocus = false) => {
+    rememberAnalysisView(
+      isStandardProfileSection(next) ? "general" : "moneyball",
+    );
     setAnalysisFocusSection(restoreFocus ? next : null);
     void navigate({
       search: (previous) => ({ ...previous, section: next }),

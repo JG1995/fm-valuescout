@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   formatPlayerBasicCell,
+  formatPlayerDynamicCell,
   formatTableDynamicCell,
   TableScoreContent,
 } from "./table-cells";
@@ -35,6 +36,36 @@ describe("shared table cells", () => {
     ).toBe("—");
   });
 
+  it("shows a player's wage, flags, and closed choices as the app names them", () => {
+    const row = {
+      dynamicValues: {
+        wage: 45000,
+        transfer_listed: 1,
+        on_loan: 0,
+        preferred_foot: "left",
+        team_level: "senior",
+        position: "DM, MC",
+        contract_year: 2028,
+      },
+    };
+
+    expect(formatPlayerDynamicCell(row, "wage")).toBe("£45k");
+    expect(formatPlayerDynamicCell(row, "transfer_listed")).toBe("Yes");
+    expect(formatPlayerDynamicCell(row, "on_loan")).toBe("No");
+    expect(formatPlayerDynamicCell(row, "preferred_foot")).toBe("Left");
+    expect(formatPlayerDynamicCell(row, "team_level")).toBe("Senior");
+    expect(formatPlayerDynamicCell(row, "position")).toBe("DM, MC");
+    expect(formatPlayerDynamicCell(row, "contract_year")).toBe("2028");
+  });
+
+  it("keeps loading and missing player values apart from a flag that is off", () => {
+    expect(formatPlayerDynamicCell(undefined, "wage")).toBe("…");
+    expect(formatPlayerDynamicCell({ dynamicValues: {} }, "wage")).toBe("—");
+    expect(
+      formatPlayerDynamicCell({ dynamicValues: { on_loan: null } }, "on_loan"),
+    ).toBe("—");
+  });
+
   describe("player basic cells", () => {
     const row = {
       name: "Ada Example",
@@ -63,7 +94,7 @@ describe("shared table cells", () => {
         numeric: true,
       });
       expect(formatPlayerBasicCell(row, "value")).toEqual({
-        text: "€2.5M",
+        text: "£2.5M",
         numeric: true,
       });
     });

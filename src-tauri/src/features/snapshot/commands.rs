@@ -212,11 +212,13 @@ pub(crate) fn create_save_for_command(
     save_file_path: Option<&str>,
 ) -> Result<SaveSummary, SaveCommandError> {
     let linked_save_file = validate_save_file_path(save_file_path)?;
-    let conn =
+    // The new save becomes the active one, which changes the context as a switch does.
+    let _context_guard = boost_gate::acquire_context_gate()?;
+    let mut conn =
         db.0.lock()
             .map_err(|_| "database lock poisoned".to_string())?;
-    Ok(service::create_save_with_link(
-        &conn,
+    Ok(service::create_active_save(
+        &mut conn,
         name,
         linked_save_file.as_ref(),
     )?)
@@ -2260,6 +2262,47 @@ mod tests {
     }
 
     #[test]
+    fn a_new_save_becomes_the_only_active_save() {
+        let _guard = crate::features::player::boost_gate::BOOST_TEST_GATE
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let db = migrated_db(&temp_dir.path().join("create-active-save.db"));
+
+        let created = create_save_for_command(&db, "Career", None)
+            .map_err(|_| "create failed")
+            .expect("create save");
+
+        let conn = db.0.lock().expect("lock db");
+        let active: Vec<i64> = service::list_saves(&conn)
+            .expect("list saves")
+            .into_iter()
+            .filter(|save| save.is_active)
+            .map(|save| save.id)
+            .collect();
+        assert_eq!(active, vec![created.id]);
+        assert!(created.is_active);
+    }
+
+    #[test]
+    fn a_save_is_not_created_while_football_manager_handles_a_request() {
+        let _guard = crate::features::player::boost_gate::BOOST_TEST_GATE
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let db = migrated_db(&temp_dir.path().join("create-save-gate.db"));
+        let before = save_rows(&db);
+
+        let held =
+            crate::features::player::boost_gate::acquire_boost_gate().expect("hold boost gate");
+        let refused = create_save_for_command(&db, "Career", None).is_err();
+        drop(held);
+
+        assert!(refused, "a context change must wait for the request");
+        assert_eq!(save_rows(&db), before);
+    }
+
+    #[test]
     fn rejected_save_files_create_or_change_nothing_and_report_path_free_errors() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let db = migrated_db(&temp_dir.path().join("save-file-link.db"));
@@ -2396,7 +2439,7 @@ mod tests {
             Err(error) => error,
         };
         assert!(
-            error.contains("already in progress"),
+            error.contains("still handling another request"),
             "unexpected gate error: {error}"
         );
         let stored: Option<String> =

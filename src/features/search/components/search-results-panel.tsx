@@ -16,7 +16,7 @@ import {
   PlayerTableHeader,
 } from "@/components/player-table/player-table-header";
 import {
-  formatTableDynamicCell as formatDynamicCell,
+  formatPlayerDynamicCell as formatDynamicCell,
   formatPlayerBasicCell,
   TABLE_NUMERIC_CELL_CLASS as NUM_CELL,
   TableScoreContent,
@@ -112,6 +112,7 @@ type SearchResultsPanelProps = {
   filterCombine: FilterCombineMode;
   onSortChange: (sortBy: SearchSortField, sortDir: SearchSortDir) => void;
   onRulesChange: (rules: FilterRule[]) => void;
+  onClearAll: () => void;
   onApplyFilters: (rules: FilterRule[], combine: FilterCombineMode) => void;
   /** Controls beside Add filter, such as Saved filters. */
   filterActions?: ReactNode;
@@ -226,7 +227,7 @@ function PlayerIdentityCell({
           {name ?? "…"}
         </span>
         {name !== undefined ? (
-          <span className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-on-surface-variant">
+          <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-on-surface-variant">
             <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
               {crest}
             </span>
@@ -528,6 +529,7 @@ export function SearchResultsPanel({
   filterCombine,
   onSortChange,
   onRulesChange,
+  onClearAll,
   onApplyFilters,
   filterActions,
   datasetToggles,
@@ -844,6 +846,19 @@ export function SearchResultsPanel({
       requested.sortBy,
     ],
   );
+  const resetColumns = useCallback(() => {
+    // An empty list is the store's request for the default layout.
+    replaceLayout(TABLE_ID, []);
+    const defaultColumnIds =
+      usePlayerTableStore.getState().layouts[TABLE_ID].columnIds;
+    // The sort stays on a visible column, as when its column is removed.
+    if (!defaultColumnIds.includes(requested.sortBy)) {
+      onSortChange(
+        DEFAULT_SEARCH_SORT_FIELD,
+        defaultDirForSortField(DEFAULT_SEARCH_SORT_FIELD),
+      );
+    }
+  }, [onSortChange, replaceLayout, requested.sortBy]);
   const moveColumn = useCallback(
     (metricId: string, targetIndex: number) =>
       moveStoredColumn(TABLE_ID, metricId, targetIndex),
@@ -869,6 +884,7 @@ export function SearchResultsPanel({
       visibleColumnIds={layout.columnIds}
       onAddColumn={addColumn}
       onRemoveColumn={removeColumn}
+      onResetColumns={resetColumns}
     />
   );
   const renderToolbar = (summary?: ReactNode) => (
@@ -876,6 +892,7 @@ export function SearchResultsPanel({
       rules={filters}
       combine={filterCombine}
       onRulesChange={onRulesChange}
+      onClearAll={onClearAll}
       onApply={onApplyFilters}
       comparison={comparison}
       fieldRequest={fieldRequest}

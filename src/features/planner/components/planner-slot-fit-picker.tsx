@@ -41,6 +41,8 @@ type PlannerSlotFitPickerProps = {
   teamLabels: Partial<Record<PlannerTeam, string>>;
   onClose: () => void;
   onMutationError: (message: string) => void;
+  /** Opens Search on players to sign for the slot. */
+  onFindSignings?: () => void;
 };
 
 function scoreEvidence(score: number | null) {
@@ -143,6 +145,7 @@ export function PlannerSlotFitPicker({
   teamLabels,
   onClose,
   onMutationError,
+  onFindSignings,
 }: PlannerSlotFitPickerProps) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -248,6 +251,7 @@ export function PlannerSlotFitPicker({
   return (
     <Modal
       open={open}
+      dismissOnBackdrop
       title={
         isMoveConfirmation
           ? `Move ${moveCandidate.name}?`
@@ -281,9 +285,21 @@ export function PlannerSlotFitPicker({
             </Button>
           </>
         ) : (
-          <Button disabled={isMutating} variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
+          <>
+            {onFindSignings ? (
+              <Button
+                className="mr-auto"
+                disabled={isMutating}
+                variant="ghost"
+                onClick={onFindSignings}
+              >
+                Find signings
+              </Button>
+            ) : null}
+            <Button disabled={isMutating} variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+          </>
         )
       }
     >
@@ -352,6 +368,7 @@ export function PlannerSlotFitPicker({
               aria-expanded={showCandidates}
               aria-haspopup="listbox"
               className={`${fieldClasses} w-full`}
+              data-autofocus
               id={searchInputId}
               disabled={isMutating}
               role="combobox"

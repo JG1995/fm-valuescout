@@ -8,6 +8,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { DatabaseZap, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { clearPlayerResultContext } from "@/app/player-result-context";
+import { slotSearchFilters } from "@/app/slot-search-filters";
 import { playerResultContextMutationKey } from "@/components/player-table/player-result-context";
 import { Button } from "@/components/ui/button/button";
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
@@ -38,7 +39,6 @@ import type {
   TacticOptions,
 } from "@/features/planner/types/tactic";
 import {
-  basePosition,
   orderedTacticLanes,
   validateTacticDraft,
 } from "@/features/planner/utils/tactic-editor";
@@ -57,10 +57,9 @@ import { SearchFilterBar } from "@/features/search/components/search-filter-bar"
 import type { TacticLaneLabel } from "@/features/search/components/search-results-panel";
 import { SearchResultsPanel } from "@/features/search/components/search-results-panel";
 import { TacticColumnToggles } from "@/features/search/components/tactic-column-toggles";
-import {
-  createFilterRuleId,
-  type FilterCombineMode,
-  type FilterRule,
+import type {
+  FilterCombineMode,
+  FilterRule,
 } from "@/features/search/types/filter-rule";
 import type { PlayerSummary } from "@/features/search/types/player-summary";
 import type {
@@ -72,6 +71,7 @@ import {
   DEFAULT_SEARCH_SORT_FIELD,
   defaultDirForSortField,
   isSearchSortDir,
+  isSearchSortField,
 } from "@/features/search/types/search-sort";
 import {
   type MoneyballComparison,
@@ -79,7 +79,6 @@ import {
   parseMoneyballComparison,
 } from "@/features/search/types/search-view";
 import { isVisibleSortField } from "@/features/search/utils/dynamic-columns";
-import { recruitmentFilterToRule } from "@/features/search/utils/recruitment-filters";
 import { SEARCH_TABLE_GROUPS } from "@/features/search/utils/search-table-groups";
 import type { FilterRuleUrl } from "@/features/search/utils/search-url-search";
 import {
@@ -103,7 +102,7 @@ import { usePlayerTableStore } from "@/stores/use-player-table-store";
 import { useSearchViewMemory } from "@/stores/use-search-view-memory";
 import { cn } from "@/utils/cn";
 import { moneyballMetric } from "@/utils/moneyball-metrics";
-import { POSITION_FAMILIES, positionFamilyOf } from "@/utils/position-families";
+import { POSITION_FAMILIES } from "@/utils/position-families";
 import { isSeasonFieldId } from "@/utils/search-metrics";
 import {
   isFullTacticGroup,
@@ -326,56 +325,26 @@ function tacticLaneLabels(
 }
 
 /**
- * The lowest rating at a slot's position that lets the slot score a player.
- * Mirrors `suitable_familiarity` in `src-tauri/src/features/planner/fit.rs`.
- */
-const SLOT_POSITION_FAMILIARITY = 12;
-
-/**
- * Each tactic slot's recruitment filters as a ready-made filter set, keeping
- * the players its positions let it score and ranking percentiles among its two
- * position families, as the Dashboard does.
+ * Each tactic slot's recruitment filters as a ready-made filter set. A slot
+ * without any is left out.
  */
 function slotFilterPresets(
   tactic: PlannerTactic,
   laneLabels: ReadonlyMap<string, TacticLaneLabel>,
 ): SlotFilterPreset[] {
   return orderedTacticLanes(tactic.lanes).flatMap((lane) => {
-    const recruitmentRules = lane.recruitmentFilters.flatMap(
-      (filter) => recruitmentFilterToRule(filter, createFilterRuleId()) ?? [],
-    );
-    if (recruitmentRules.length === 0) {
+    const slot = slotSearchFilters(lane);
+    if (!slot.recruits) {
       return [];
     }
-    const positions = [
-      ...new Set([
-        basePosition(lane.ipPosition),
-        basePosition(lane.oopPosition),
-      ]),
-    ];
-    const rules: FilterRule[] = [
-      ...positions.map(
-        (position): FilterRule => ({
-          id: createFilterRuleId(),
-          field: `pos.${position}`,
-          op: "gte",
-          value: { type: "integer", value: SLOT_POSITION_FAMILIARITY },
-        }),
-      ),
-      ...recruitmentRules,
-    ];
-    const families = positions.map(positionFamilyOf);
-    const comparison = families.includes(null)
-      ? "own"
-      : parseMoneyballComparison([...new Set(families)].join("+"));
     const label = laneLabels.get(lane.laneId);
     return [
       {
         laneId: lane.laneId,
         label: label?.compact ?? lane.ipPosition,
         description: label?.context ?? "",
-        rules,
-        comparison,
+        rules: slot.rules,
+        comparison: slot.comparison,
       },
     ];
   });
@@ -587,38 +556,52 @@ function SearchPageContent() {
   const handleRulesChange = (rules: FilterRule[]) => {
     updateSearch({ filters: rules });
   };
+  // Clear all is its own history entry, so Back brings the filters back.
+  const handleClearFilters = () => {
+    updateSearch({ filters: [], replace: false });
+  };
   const handleApplyFilters = (
     rules: FilterRule[],
     nextCombine: FilterCombineMode,
     nextComparison?: MoneyballComparison,
     replacementColumnIds?: readonly string[],
+    sortColumnId?: string,
   ) => {
+    // A tactic slot's filters arrive with its Role Score as the sort.
+    const nextSort = isSearchSortField(sortColumnId) ? sortColumnId : undefined;
     // A tactic sort column the new layout drops cannot stay the sort.
     const dropsSort =
       replacementColumnIds !== undefined &&
       isTacticColumnId(sort) &&
       !replacementColumnIds.includes(sort);
-    void updateSearch({
-      filters: rules,
-      combine: nextCombine,
-      ...(nextComparison === undefined ? {} : { comparison: nextComparison }),
-      ...(dropsSort
-        ? {
-            sort: DEFAULT_SEARCH_SORT_FIELD,
-            dir: defaultDirForSortField(DEFAULT_SEARCH_SORT_FIELD),
-          }
-        : {}),
-    }).then(() => {
+    const sortField =
+      nextSort ?? (dropsSort ? DEFAULT_SEARCH_SORT_FIELD : undefined);
+    const applyColumns = () => {
       if (replacementColumnIds) {
         replaceLayout(TABLE_ID, replacementColumnIds);
       } else {
         addColumns(
           TABLE_ID,
-          rules.map((rule) => rule.field),
+          [...rules.map((rule) => rule.field), ...(nextSort ? [nextSort] : [])],
           SEARCH_TABLE_GROUPS,
         );
       }
-    });
+    };
+    const patch = {
+      filters: rules,
+      combine: nextCombine,
+      ...(nextComparison === undefined ? {} : { comparison: nextComparison }),
+      ...(sortField === undefined
+        ? {}
+        : { sort: sortField, dir: defaultDirForSortField(sortField) }),
+    };
+    if (nextSort) {
+      // The URL only keeps a tactic sort whose column is already shown.
+      applyColumns();
+      void updateSearch(patch);
+    } else {
+      void updateSearch(patch).then(applyColumns);
+    }
   };
   const shortlistControl =
     resultContext && shortlists.length > 0 ? (
@@ -750,7 +733,7 @@ function SearchPageContent() {
       tacticMessage =
         "No active save: configure a save before adding tactic columns";
     } else if (!resultContext) {
-      tacticMessage = "No snapshot loaded: use Load Data";
+      // The empty state below already names Load Data as the next step.
     } else if (isResultContextChanging || tacticState?.isPending) {
       tacticIsLoading = true;
     } else if (tacticState?.initialError) {
@@ -826,6 +809,8 @@ function SearchPageContent() {
           <Button
             variant="secondary"
             icon={RefreshCw}
+            loading={refreshStats.isPending}
+            loadingLabel="Refreshing…"
             disabled={
               !resultContext || refreshStats.isPending || isLoadDataRunning
             }
@@ -864,6 +849,7 @@ function SearchPageContent() {
             rules={filters}
             combine={combine}
             onRulesChange={handleRulesChange}
+            onClearAll={handleClearFilters}
             onApply={handleApplyFilters}
             comparison={comparison}
             datasetToggles={usesSeasonStats ? comparisonControl : undefined}
@@ -930,6 +916,7 @@ function SearchPageContent() {
                 updateSearch({ sort: nextSort, dir: nextDir });
               }}
               onRulesChange={handleRulesChange}
+              onClearAll={handleClearFilters}
               onApplyFilters={handleApplyFilters}
               filterActions={savedFilters}
               datasetToggles={datasetToggles}

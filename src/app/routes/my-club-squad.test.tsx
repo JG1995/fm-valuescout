@@ -645,7 +645,7 @@ describe("My Club route", () => {
     renderMyClubRoute({ initialEntry: "/my-club" });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Squad" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("No data loaded for this save"),
@@ -1533,7 +1533,7 @@ describe("My Club route", () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(getLastSquadPlayersArgs()).toMatchObject({
-        requestedFields: ["attr.Acceleration", "height"],
+        requestedFields: ["attr.Acceleration", "height", "position"],
       });
     });
     expect(usePlayerTableStore.getState().layouts.search.columnIds).toContain(
@@ -1648,7 +1648,12 @@ describe("My Club route", () => {
         expect(squadPages.requests).toContainEqual(
           expect.objectContaining({
             offset,
-            requestedFields: ["attr.Acceleration", "attr.Agility", "height"],
+            requestedFields: [
+              "attr.Acceleration",
+              "attr.Agility",
+              "height",
+              "position",
+            ],
           }),
         );
       }
@@ -2281,7 +2286,7 @@ describe("My Club route", () => {
         limit: 50,
         sortBy: "value",
         sortDir: "desc",
-        requestedFields: ["height"],
+        requestedFields: ["height", "position"],
       });
     });
     expect(
@@ -4195,8 +4200,9 @@ describe("My Club route", () => {
 
     const saveButton = screen.getByRole("button", { name: "Save tactic" });
     await waitFor(() => expect(saveButton).toBeDisabled());
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Refreshing active save",
+    expect(screen.getByText("Refreshing active save…")).toHaveAttribute(
+      "role",
+      "status",
     );
     await user.click(saveButton);
     expect(resolvePlannerTacticIpcMock().lanes[0].ipWeight).toBe(0.5);
@@ -4819,6 +4825,8 @@ describe("My Club route", () => {
     expect(slotHeader).toHaveClass("sticky");
     expect(slotHeader).toHaveClass("min-w-52");
     expect(slotHeader).toHaveClass("max-w-52");
+    expect(slotHeader).toHaveClass("2xl:min-w-72");
+    expect(slotHeader).toHaveClass("2xl:max-w-72");
   });
 
   it("distinguishes occupied board cards from quiet explicit Assign targets", async () => {
@@ -4895,6 +4903,37 @@ describe("My Club route", () => {
         name: `Find a player for ${KEEPER_POSITION}`,
       }),
     ).toBeInTheDocument();
+  });
+
+  it("opens Search on the signings for a slot from its picker", async () => {
+    const user = userEvent.setup();
+    await resolveLoadDataIpcMock();
+    setPlannerAvailableClubs([{ clubName: "Barcelona", clubUid: 1 }]);
+    const { router } = renderMyClubRoute();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Senior, Starter, IP: GK .* Empty/,
+      }),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Find signings",
+      }),
+    );
+
+    // The slot's positions, then the recruiting defaults, best fit first.
+    await waitFor(() => expect(router.state.location.pathname).toBe("/search"));
+    expect(router.state.location.search).toMatchObject({
+      sort: "tactic_current.goalkeeper",
+      dir: "desc",
+      combine: "and",
+      filters: [
+        expect.objectContaining({ field: "pos.GK", op: "gte", value: 12 }),
+        expect.objectContaining({ field: "realistic_signing" }),
+        expect.objectContaining({ field: "age", op: "lte", value: 28 }),
+      ],
+    });
   });
 
   it("searches null-score candidates and assigns the keyboard selection", async () => {
@@ -5256,7 +5295,7 @@ describe("My Club route", () => {
       name: "Clear all squads?",
     });
     expect(confirmation).toHaveTextContent(
-      "This clears every assignment from Senior, Reserves, and Youth.",
+      "Clears every assignment from Senior, Reserves, and Youth, pinned players included. Cannot be undone.",
     );
     await user.click(
       within(confirmation).getByRole("button", { name: "Cancel" }),
@@ -5354,7 +5393,7 @@ describe("My Club route", () => {
     expect(
       screen.getByRole("dialog", { name: "Clear all squads?" }),
     ).toHaveTextContent(
-      "This clears every assignment from First Team and U19.",
+      "Clears every assignment from First Team and U19, pinned players included. Cannot be undone.",
     );
   });
 
@@ -6625,7 +6664,7 @@ describe("Suggested Training column", () => {
 
     await waitFor(() => {
       expect(getLastSquadPlayersArgs()).toMatchObject({
-        requestedFields: ["attr.Acceleration", "height"],
+        requestedFields: ["attr.Acceleration", "height", "position"],
       });
     });
     expect(

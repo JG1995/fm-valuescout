@@ -309,7 +309,7 @@ export function resolveSetAcademyMemberOutcomeIpcMock(args: unknown) {
       !Number.isInteger(outcome.saleFeeEur) ||
       outcome.saleFeeEur < 0
     ) {
-      throw "Sale outcomes require a non-negative whole-euro fee";
+      throw "Sale outcomes require a non-negative whole-pound fee";
     }
   }
   if (

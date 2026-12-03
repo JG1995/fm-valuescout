@@ -19,6 +19,8 @@ function installErrorCopy(error: Error): string {
         return "BepInEx is not installed in your FM27 folder. Install BepInEx 6 IL2CPP first, then try again.";
       case "writeFailed":
         return "Could not write the plugin DLL. Check folder permissions or antivirus settings.";
+      case "removeFailed":
+        return "Could not delete the plugin DLL. Close Football Manager 27, then try again.";
       case "sourceMissing":
         return "The bundled plugin DLL is missing from this app build.";
       case "unsupportedPlatform":

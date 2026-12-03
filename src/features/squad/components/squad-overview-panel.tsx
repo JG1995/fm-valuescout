@@ -17,7 +17,7 @@ import {
   PlayerTableHeader,
 } from "@/components/player-table/player-table-header";
 import {
-  formatTableDynamicCell as formatDynamicCell,
+  formatPlayerDynamicCell as formatDynamicCell,
   formatPlayerBasicCell,
   TABLE_NUMERIC_CELL_CLASS as NUM_CELL,
   TableScoreContent,
@@ -31,6 +31,7 @@ import {
   type ConfigurableTableRenderHeader,
   VirtualizedPlayerTable,
 } from "@/components/player-table/virtualized-player-table";
+import { Button } from "@/components/ui/button/button";
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
 import { Panel } from "@/components/ui/panel/panel";
 import { Skeleton, TableSkeleton } from "@/components/ui/skeleton/skeleton";
@@ -181,7 +182,7 @@ function SquadIdentityCell({
           {name ?? "…"}
         </span>
         {name !== undefined ? (
-          <span className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-on-surface-variant">
+          <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-on-surface-variant">
             <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
               {crest}
             </span>
@@ -466,6 +467,7 @@ export function SquadOverviewPanel({
   const removeStoredColumn = usePlayerTableStore((state) => state.removeColumn);
   const moveStoredColumn = usePlayerTableStore((state) => state.moveColumn);
   const setColumnWidth = usePlayerTableStore((state) => state.setColumnWidth);
+  const replaceLayout = usePlayerTableStore((state) => state.replaceLayout);
   const identityWidth = usePlayerTableStore(
     (state) => state.layouts.squad.identityWidth,
   );
@@ -646,6 +648,16 @@ export function SquadOverviewPanel({
     },
     [columns, onSortChange, removeStoredColumn, requested.sortBy],
   );
+  const resetColumns = useCallback(() => {
+    // An empty list is the store's request for the default layout.
+    replaceLayout("squad", []);
+    const defaultColumnIds =
+      usePlayerTableStore.getState().layouts.squad.columnIds;
+    // The sort stays on a visible column, as when its column is removed.
+    if (!defaultColumnIds.includes(requested.sortBy)) {
+      onSortChange("ca", defaultDirForSquadSortField("ca"));
+    }
+  }, [onSortChange, replaceLayout, requested.sortBy]);
   const moveColumn = useCallback(
     (metricId: string, targetIndex: number) =>
       moveStoredColumn("squad", metricId, targetIndex),
@@ -667,6 +679,7 @@ export function SquadOverviewPanel({
       visibleColumnIds={layout.columnIds}
       onAddColumn={addColumn}
       onRemoveColumn={removeColumn}
+      onResetColumns={resetColumns}
     />
   );
   // Squad offers no filter surface: the shared toolbar hosts only the
@@ -692,9 +705,13 @@ export function SquadOverviewPanel({
           icon={UsersRound}
           title="Could not load squad"
           action={
-            <button type="button" onClick={() => void requestedQuery.refetch()}>
+            <Button
+              variant="secondary"
+              className="mt-2"
+              onClick={() => void requestedQuery.refetch()}
+            >
               Retry
-            </button>
+            </Button>
           }
         >
           {requestedQuery.error.message}

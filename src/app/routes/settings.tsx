@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { clearPlayerResultContext } from "@/app/player-result-context";
-import { SelectField } from "@/components/ui/field/select-field";
 import { LoadingRegion, Skeleton } from "@/components/ui/skeleton/skeleton";
 import { academyKeys } from "@/features/academy/api/academy-keys";
 import { clubDnaKeys } from "@/features/club-dna/api/club-dna-keys";
@@ -24,7 +23,6 @@ import { snapshotMetadataQueryOptions } from "@/features/snapshot/api/snapshot-m
 import { SnapshotPanelsWithErrorBoundary } from "@/features/snapshot/components/snapshot-panels-with-error-boundary";
 import { staffKeys } from "@/features/staff/api/staff-keys";
 import { warmQuery } from "@/lib/warm-query";
-import { useMoneyballPreferences } from "@/stores/use-moneyball-preferences";
 import thirdPartyNotices from "../../../THIRD_PARTY_NOTICES.md?raw";
 
 export const Route = createFileRoute("/settings")({
@@ -114,12 +112,6 @@ function SettingsPage() {
   const boostContextKey = `${activeSave?.contextToken ?? "no-save"}:${snapshotQuery.data?.contextToken ?? "no-snapshot"}`;
   const boostContextPending = snapshotQuery.isPending || savesQuery.isPending;
   const boostContextError = snapshotQuery.isError || savesQuery.isError;
-  const defaultAnalysisView = useMoneyballPreferences(
-    (state) => state.defaultAnalysisView,
-  );
-  const setDefaultAnalysisView = useMoneyballPreferences(
-    (state) => state.setDefaultAnalysisView,
-  );
   const invalidateCurrentContext = () => {
     void queryClient.invalidateQueries({ queryKey: snapshotKeys.all });
     void queryClient.invalidateQueries({ queryKey: searchKeys.all });
@@ -135,77 +127,6 @@ function SettingsPage() {
   return (
     <div className="space-y-gutter">
       <h1 className="text-headline-md text-on-surface">Settings</h1>
-
-      <section
-        aria-labelledby="preferences-heading"
-        className="w-full max-w-2xl space-y-4"
-      >
-        <h2
-          className="text-headline-sm text-on-surface"
-          id="preferences-heading"
-        >
-          Preferences
-        </h2>
-        <SelectField
-          className="max-w-md"
-          label="Default player analysis view"
-          value={defaultAnalysisView}
-          onChange={(event) =>
-            setDefaultAnalysisView(
-              event.target.value === "moneyball" ? "moneyball" : "general",
-            )
-          }
-        >
-          <option value="general">General</option>
-          <option value="moneyball">Moneyball</option>
-        </SelectField>
-      </section>
-
-      <section
-        aria-labelledby="all-boosts-heading"
-        className="w-full max-w-2xl space-y-4"
-      >
-        <h2
-          className="text-headline-sm text-on-surface"
-          id="all-boosts-heading"
-        >
-          All boosts
-        </h2>
-        {boostContextPending ? (
-          <SectionFallback label="Loading boost context…" />
-        ) : boostContextError ? (
-          <div
-            className="flex min-h-24 items-center rounded-lg border border-outline-variant bg-surface-container p-4 text-body-md text-error"
-            role="alert"
-          >
-            Could not load boost context
-          </div>
-        ) : (
-          <ManagedClubBoost
-            key={boostContextKey}
-            contextKey={boostContextKey}
-            onSettled={invalidateCurrentContext}
-          />
-        )}
-      </section>
-
-      <section
-        aria-labelledby="graphics-heading"
-        className="w-full max-w-2xl space-y-4"
-      >
-        <h2 className="text-headline-sm text-on-surface" id="graphics-heading">
-          Graphics
-        </h2>
-        <Suspense
-          fallback={
-            <LoadingRegion label="Loading graphics status…">
-              <StatusPanelSkeleton buttons />
-            </LoadingRegion>
-          }
-        >
-          <GraphicsSettingsSectionWithErrorBoundary />
-        </Suspense>
-      </section>
 
       <section aria-labelledby="save-data-heading" className="space-y-4">
         <h2 className="text-headline-sm text-on-surface" id="save-data-heading">
@@ -236,6 +157,52 @@ function SettingsPage() {
         >
           <BridgeStatusPanelWithErrorBoundary />
         </Suspense>
+      </section>
+
+      <section
+        aria-labelledby="graphics-heading"
+        className="w-full max-w-2xl space-y-4"
+      >
+        <h2 className="text-headline-sm text-on-surface" id="graphics-heading">
+          Graphics
+        </h2>
+        <Suspense
+          fallback={
+            <LoadingRegion label="Loading graphics status…">
+              <StatusPanelSkeleton buttons />
+            </LoadingRegion>
+          }
+        >
+          <GraphicsSettingsSectionWithErrorBoundary />
+        </Suspense>
+      </section>
+
+      <section
+        aria-labelledby="all-boosts-heading"
+        className="w-full max-w-2xl space-y-4"
+      >
+        <h2
+          className="text-headline-sm text-on-surface"
+          id="all-boosts-heading"
+        >
+          All boosts
+        </h2>
+        {boostContextPending ? (
+          <SectionFallback label="Loading boost context…" />
+        ) : boostContextError ? (
+          <div
+            className="flex min-h-24 items-center rounded-lg border border-outline-variant bg-surface-container p-4 text-body-md text-error"
+            role="alert"
+          >
+            Could not load boost context
+          </div>
+        ) : (
+          <ManagedClubBoost
+            key={boostContextKey}
+            contextKey={boostContextKey}
+            onSettled={invalidateCurrentContext}
+          />
+        )}
       </section>
 
       <section

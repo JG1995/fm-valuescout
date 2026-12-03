@@ -312,7 +312,7 @@ function resolveBanner({ error, result }: LoadDataOutcomeProps): Banner | null {
 }
 
 function formatSnapshotDate(gameDate: string | null): string {
-  return gameDate ?? "an unknown in-game date";
+  return gameDate ? formatLongGameDate(gameDate) : "an unknown in-game date";
 }
 
 export function LoadDataOutcome(props: LoadDataOutcomeProps) {

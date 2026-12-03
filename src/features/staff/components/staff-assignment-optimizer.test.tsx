@@ -63,6 +63,7 @@ function renderOptimizer(
 
   return {
     ...result,
+    queryClient,
     rerenderOptimizer(
       nextUnavailable: boolean,
       nextContextKey = contextKey,
@@ -864,6 +865,99 @@ describe("StaffAssignmentOptimizer", () => {
 
     expect(onOpenStaff).toHaveBeenCalledWith(102);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  async function openProfileFromResults() {
+    const user = userEvent.setup();
+    setStaffAssignmentOptimizationIpcMock(
+      fixtureStaffAssignmentOptimization({
+        slots: [
+          reservesManager(102, "Darren Fletcher", {
+            action: { kind: "on_staff" },
+          }),
+        ],
+      }),
+    );
+    const view = renderOptimizer();
+    await user.click(
+      screen.getByRole("button", { name: "Optimize assignments" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Darren Fletcher" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    view.unmount();
+    return { user, queryClient: view.queryClient };
+  }
+
+  function remountOptimizer(queryClient: QueryClient, contextKey: string) {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StaffAssignmentOptimizer
+          context={context}
+          contextKey={contextKey}
+          contextUnavailable={false}
+          shortlistReady={true}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("reopens the recommendations when returning from a Staff Profile", async () => {
+    const { user, queryClient } = await openProfileFromResults();
+
+    remountOptimizer(queryClient, "assignment-context-a");
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Assignment recommendations",
+    });
+    expect(within(dialog).getByText("Darren Fletcher")).toBeVisible();
+    expect(getStaffAssignmentOptimizerIpcCallCount()).toBe(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Optimize assignments" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("does not reopen recommendations computed for another context", async () => {
+    const { queryClient } = await openProfileFromResults();
+    queryClient.setQueryData(
+      ["staff", "assignment-targets", "assignment-context-b"],
+      queryClient.getQueryData([
+        "staff",
+        "assignment-targets",
+        "assignment-context-a",
+      ]),
+    );
+
+    remountOptimizer(queryClient, "assignment-context-b");
+
+    expect(
+      await screen.findByRole("button", { name: "Optimize assignments" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Darren Fletcher")).toBeNull();
+  });
+
+  it("does not reopen recommendations the user closed before leaving", async () => {
+    const user = userEvent.setup();
+    const view = renderOptimizer();
+    await user.click(
+      screen.getByRole("button", { name: "Optimize assignments" }),
+    );
+    await screen.findByRole("dialog", { name: "Assignment recommendations" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    view.unmount();
+
+    remountOptimizer(view.queryClient, "assignment-context-a");
+
+    expect(
+      await screen.findByRole("button", { name: "Optimize assignments" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("names each newcomer's team move and whom they replace", async () => {

@@ -47,7 +47,7 @@ describe("legacy club routes", () => {
     });
     expect(history.canGoBack()).toBe(false);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Planner" }),
     ).toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe("legacy club routes", () => {
     });
     expect(history.canGoBack()).toBe(false);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Planner" }),
     ).toBeInTheDocument();
   });
 
@@ -77,7 +77,7 @@ describe("legacy club routes", () => {
       });
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Planner" }),
     ).toBeInTheDocument();
   });
 
@@ -92,7 +92,7 @@ describe("legacy club routes", () => {
       });
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "My Club" }),
+      await screen.findByRole("heading", { level: 1, name: "Planner" }),
     ).toBeInTheDocument();
   });
 
