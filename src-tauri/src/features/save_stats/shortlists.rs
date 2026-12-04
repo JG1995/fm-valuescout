@@ -56,6 +56,10 @@ const MAX_MEMBERS: u32 = 100_000;
 /// A marker byte, the member's key, two dates, and nine more bytes.
 const ENTRY_BYTES: usize = 22;
 const ENTRY_MARKER: u8 = 2;
+/// The key of an entry that lists nobody. A career save of build `27.1.1+2511875` held one
+/// on a staff shortlist, added on the same day as the entry before it, so the game seems to
+/// keep the entry of a person it has removed.
+const NO_MEMBER_KEY: u32 = 0;
 
 const SETTINGS_BYTES: usize = 14;
 const MAX_VIEW_COLUMNS: u32 = 4_096;
@@ -84,9 +88,10 @@ pub(super) struct ListedStaff {
 /// The player shortlists and staff shortlist members of a `scout_man` section. A player is
 /// stored by the key the season statistics use: the player's pindex plus one.
 ///
-/// A listed player with no Unique ID is left out. A listed player that is no player in
-/// `players` fails the read, as does any record that does not walk. A record whose filter is
-/// of neither kind ends the read, keeping the lists before it.
+/// An entry that lists nobody is left out of either kind of list. A listed player with no
+/// Unique ID is left out. A listed player that is no player in `players` fails the read, as
+/// does any record that does not walk. A record whose filter is of neither kind ends the
+/// read, keeping the lists before it.
 pub(super) fn read_lists(
     section: &[u8],
     players: &[PlayerRecord],
@@ -224,7 +229,10 @@ fn read_record(section: &[u8], start: usize) -> Result<Option<ListRecord<'_>>, S
         if entry[0] != ENTRY_MARKER {
             return Err(SaveStatsError::Corrupt);
         }
-        member_keys.push(u32::from_le_bytes([entry[1], entry[2], entry[3], entry[4]]));
+        let key = u32::from_le_bytes([entry[1], entry[2], entry[3], entry[4]]);
+        if key != NO_MEMBER_KEY {
+            member_keys.push(key);
+        }
     }
 
     let view_columns = read_u32(section, entries_end + SETTINGS_BYTES)?;
@@ -266,8 +274,9 @@ fn listed_players(
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{
-        save_with_scout_section, scout_section, season_stats_body, season_stats_save, stat_line,
-        write_save, ExampleList, ExamplePlayer, ExampleRecord, FM27_BUILD, UNREGISTERED_FM27_BUILD,
+        save_with_scout_section, save_with_staff, scout_section, season_stats_body,
+        season_stats_save, stat_line, write_save, ExampleList, ExamplePlayer, ExampleRecord,
+        ExampleStaff, FM27_BUILD, UNREGISTERED_FM27_BUILD,
     };
     use super::super::{read_season_stats, SaveSeasonStats};
     use super::*;
@@ -375,6 +384,34 @@ mod tests {
             ]
         );
         assert_eq!(lists.player_shortlists, [shortlist("Targets", &[1_500])]);
+    }
+
+    #[test]
+    fn an_entry_that_lists_nobody_is_left_out_of_both_kinds_of_list() {
+        let staff = [ExampleStaff::preferring(510, 9_001, 5)];
+        let played = stat_line(&[("minutes", 90.0), ("starts", 1.0)]);
+        let season_stats =
+            season_stats_body(&[ExampleRecord::with_lines(11, &[(LEAGUE, played)])], 15);
+        let scout = scout_section(
+            &[
+                ExampleList::staff_shortlist("Senior Staff", &[510, 0]),
+                ExampleList::shortlist("Targets", &[0, 11]),
+            ],
+            SCHEMA,
+        );
+        let save = save_with_staff(FM27_BUILD, &players(), &staff, &season_stats, scout);
+        let directory = tempfile::tempdir().expect("temp dir");
+
+        let stats = read_season_stats(&write_save(directory.path(), &save)).expect("statistics");
+
+        assert_eq!(stats.shortlists, Ok(vec![shortlist("Targets", &[1_500])]));
+        let staff_shortlist = stats.staff_shortlist.expect("staff shortlist");
+        let unique_ids: Vec<u32> = staff_shortlist
+            .staff
+            .iter()
+            .map(|person| person.unique_id)
+            .collect();
+        assert_eq!((unique_ids, staff_shortlist.unread), (vec![9_001], 0));
     }
 
     #[test]
