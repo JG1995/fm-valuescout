@@ -2,11 +2,12 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension, Row};
+use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension, Row};
 
 use crate::db::result_cache::{Cancellation, ResultCache, TableRegistry, TableTicket};
 use crate::db::Db;
 
+use crate::features::managed_club::service::managed_club_owned_player_sql;
 use crate::features::moneyball::columns::StatisticColumns;
 use crate::features::moneyball::comparison::{
     scan_in_parallel, ComparisonGroup, ComparisonGroupsCache, GroupsSource,
@@ -401,8 +402,9 @@ fn compute_order(
     })
 }
 
-/// The players the save's recruitment scope holds, or `None` when it has no rules. Its rules
-/// all apply, whatever the request's combine, and its percentiles rank like the request's.
+/// The players the save's recruitment scope holds, plus the managed club's own players, which it
+/// never scopes, or `None` when it has no rules. Its rules all apply, whatever the request's
+/// combine, and its percentiles rank like the request's.
 // ponytail: the scope's players are computed again with every order the cache misses.
 // Upgrade to caching them per data generation if a scoped first page takes over 100 ms
 // longer than an unscoped one on the 250k `perf-benchmark`.
@@ -414,10 +416,22 @@ fn recruitment_scope_uids(
     snapshot_id: i64,
     cancellation: &Cancellation,
 ) -> Result<Option<HashSet<i64>>, String> {
-    let rules = scope_rules(conn, snapshot_save_id(conn, snapshot_id)?)?;
+    let save_id = snapshot_save_id(conn, snapshot_id)?;
+    let rules = scope_rules(conn, save_id)?;
     if rules.is_empty() {
         return Ok(None);
     }
+    let mut held = conn
+        .prepare(&format!(
+            "SELECT p.uid FROM players p WHERE {}",
+            managed_club_owned_player_sql("p", "?1", "?2")
+        ))
+        .and_then(|mut statement| {
+            statement
+                .query_map(params![snapshot_id, save_id], |row| row.get(0))?
+                .collect::<rusqlite::Result<HashSet<i64>>>()
+        })
+        .map_err(|error| error.to_string())?;
     let scope = parse_filter_ast(rules, None)?;
     let order = compute_order(
         conn,
@@ -436,7 +450,8 @@ fn recruitment_scope_uids(
         },
         cancellation,
     )?;
-    Ok(Some(order.uids.into_iter().collect()))
+    held.extend(order.uids);
+    Ok(Some(held))
 }
 
 /// The FROM, WHERE, and ORDER BY of an order's query: the snapshot `?1`, the shortlist, the
@@ -3889,6 +3904,93 @@ mod tests {
         assert_eq!(names(Some(&either), false), ["Swede", "Englishman"]);
         assert_eq!(names(Some(&either), true), ["Swede"]);
         assert_eq!(names(None, true), ["Swede", "Dane"]);
+    }
+
+    #[test]
+    fn the_recruitment_scope_never_hides_the_managed_clubs_own_players() {
+        use crate::features::planner::recruitment_scope::save_scope;
+        use crate::features::planner::tactic::RecruitmentFilter;
+
+        const HOME: (&str, i64) = ("Home FC", 500);
+        const AWAY: (&str, i64) = ("Away FC", 700);
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let mut conn = open_migrated(&temp_dir.path().join("scoped-own-club.db"));
+        let player = |uid: u64,
+                      name: &str,
+                      nationality: &str,
+                      club: (&str, i64),
+                      loan_parent: Option<(&str, i64)>| {
+            let mut player = player_template(uid, name, 200 - uid as i64 * 10);
+            player["nationalities"] = json!([nationality]);
+            player["currentClub"] = json!(club.0);
+            player["currentClubUid"] = json!(club.1);
+            if let Some((parent, parent_uid)) = loan_parent {
+                player["onLoan"] = json!(true);
+                player["parentClub"] = json!(parent);
+                player["parentClubUid"] = json!(parent_uid);
+            }
+            player
+        };
+        ingest_players(
+            &mut conn,
+            vec![
+                player(1, "Swede", "SWE", AWAY, None),
+                player(2, "Englishman", "ENG", AWAY, None),
+                player(3, "Own Englishman", "ENG", HOME, None),
+                player(4, "Loaned-in Englishman", "ENG", HOME, Some(AWAY)),
+                player(5, "Loaned-out Englishman", "ENG", AWAY, Some(HOME)),
+            ],
+        );
+        manage_club(&conn, (HOME.0, HOME.1, 0), true);
+        let save_id = snapshot_save_id(&conn, current_snapshot_id(&conn)).expect("save");
+        save_scope(
+            &conn,
+            save_id,
+            &[RecruitmentFilter {
+                field: "nationality".to_string(),
+                op: "in".to_string(),
+                value: json!(["SWE"]),
+            }],
+        )
+        .expect("save scope");
+        let names = |filter_ast: Option<&FilterAst>| {
+            search_players_uncached(
+                &conn,
+                SearchPlayersRequest {
+                    offset: 0,
+                    limit: DEFAULT_PAGE_LIMIT,
+                    sort_by: SortField::DEFAULT,
+                    sort_dir: SortDir::DEFAULT,
+                    filter_ast,
+                    requested_fields: &[],
+                    comparison: Comparison::Own,
+                    shortlist_id: None,
+                    recruitment_scope: true,
+                },
+            )
+            .expect("search")
+            .players
+            .into_iter()
+            .map(|player| player.name)
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            names(None),
+            [
+                "Swede",
+                "Own Englishman",
+                "Loaned-in Englishman",
+                "Loaned-out Englishman"
+            ]
+        );
+        // The search's own rules still apply to them.
+        let able = parse_filter_ast(
+            vec![filter_rule("ca", "gte", FilterValue::Integer(165))],
+            None,
+        )
+        .expect("parse ast");
+        assert_eq!(names(Some(&able)), ["Swede", "Own Englishman"]);
     }
 
     #[test]
