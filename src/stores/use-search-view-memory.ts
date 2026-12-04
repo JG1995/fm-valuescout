@@ -7,6 +7,7 @@ export type SearchViewMemory = {
   filters: unknown[];
   combine: string;
   comparison?: string;
+  scopeOff?: true;
 };
 
 type SearchViewMemoryState = {

@@ -20,6 +20,7 @@ use super::fm_training::{
 };
 use super::loans::{self, LoanCandidate};
 use super::optimizer;
+use super::recruitment_scope;
 use super::role_reference::{
     self as role_reference_service, RoleReference, RoleReferenceBasis, RoleReferencePhase,
 };
@@ -737,6 +738,64 @@ pub async fn save_planner_tactic(
         let tactic = PlannerTactic::from(tactic);
         save_planner_tactic_for_context(&conn, &context, &tactic)?;
         Ok(tactic.into())
+    })
+    .await
+}
+
+/// The save's recruitment scope: the filters every signing must pass.
+#[tauri::command]
+pub async fn get_recruitment_scope(
+    save_id: i64,
+    context_token: String,
+    db: State<'_, Db>,
+) -> Result<Vec<RecruitmentFilterDto>, String> {
+    let db = db.inner().clone();
+    blocking::run(move || {
+        let conn = db.read()?;
+        service::ensure_save_context(
+            &conn,
+            &service::SaveContext {
+                id: save_id,
+                context_token,
+            },
+        )?;
+        Ok(recruitment_scope::read_scope(&conn, save_id)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    })
+    .await
+}
+
+/// Replaces the save's recruitment scope.
+#[tauri::command]
+pub async fn save_recruitment_scope(
+    save_id: i64,
+    context_token: String,
+    filters: Vec<RecruitmentFilterDto>,
+    db: State<'_, Db>,
+) -> Result<(), String> {
+    let db = db.inner().clone();
+    blocking::run(move || {
+        let conn =
+            db.0.lock()
+                .map_err(|_| "database lock poisoned".to_string())?;
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|error| error.to_string())?;
+        service::ensure_save_context(
+            &tx,
+            &service::SaveContext {
+                id: save_id,
+                context_token,
+            },
+        )?;
+        let filters = filters
+            .into_iter()
+            .map(RecruitmentFilter::from)
+            .collect::<Vec<_>>();
+        recruitment_scope::save_scope(&tx, save_id, &filters)?;
+        tx.commit().map_err(|error| error.to_string())
     })
     .await
 }

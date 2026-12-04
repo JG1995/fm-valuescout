@@ -6,6 +6,7 @@ import {
   ManagedClubLogo,
   ManagedClubSetup,
 } from "@/app/components/managed-club-setup";
+import { RecruitmentScopeControl } from "@/app/components/recruitment-scope-control";
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
 import { Panel } from "@/components/ui/panel/panel";
 import {
@@ -290,6 +291,15 @@ function DashboardPage() {
           shortlists={save.playerShortlists}
           graphics={dashboardGraphics}
           describeRecruitmentFilter={formatRecruitmentFilter}
+          scopeControl={
+            <RecruitmentScopeControl
+              context={{
+                saveId: context.saveId,
+                contextToken: context.contextToken,
+              }}
+              compact
+            />
+          }
         />
         <DevelopmentProspectsPanel
           context={context}

@@ -47,6 +47,7 @@ export function FilterRulePopover({
   isNew,
   view,
   comparison,
+  percentileNote,
   onApply,
   onRemove,
   onClose,
@@ -56,6 +57,8 @@ export function FilterRulePopover({
   isNew: boolean;
   view: FilterView;
   comparison?: MoneyballComparison;
+  /** Whom a slot-view percentile ranks against, in place of one slot's peers. */
+  percentileNote?: string;
   onApply: (rule: FilterRule) => void;
   onRemove?: () => void;
   onClose: () => void;
@@ -85,7 +88,8 @@ export function FilterRulePopover({
   // Who a percentile or Moneyball score ranks the player against.
   const peerNote =
     view === "slot" && percentile
-      ? "Ranked among players with 450+ minutes rated 15 or higher in the position families of this slot's positions."
+      ? (percentileNote ??
+        "Ranked among players with 450+ minutes rated 15 or higher in the position families of this slot's positions.")
       : moneyballScore
         ? "Scored among the role's position family: players with 450+ minutes rated 15 or higher there."
         : statisticPercentile

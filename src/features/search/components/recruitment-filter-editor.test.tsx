@@ -40,6 +40,33 @@ describe("RecruitmentFilterEditor", () => {
     ]);
   });
 
+  it("finds nations by name for a Nationality list", async () => {
+    const { onChange, user } = renderEditor([]);
+
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    await user.type(
+      screen.getByRole("combobox", { name: "Search fields" }),
+      "nationality",
+    );
+    await user.click(screen.getByRole("option", { name: "Nationality" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Operator" }),
+      "is any of",
+    );
+    // Only matches show, and Enter picks the first instead of adding the rule.
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    const find = screen.getByRole("searchbox", { name: "Find" });
+    await user.type(find, "swed{Enter}");
+    await user.type(find, "norw");
+    await user.click(screen.getByRole("checkbox", { name: "Norway" }));
+    expect(screen.getByRole("checkbox", { name: "Sweden" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(onChange).toHaveBeenCalledWith([
+      { field: "nationality", op: "in", value: ["Norway", "Sweden"] },
+    ]);
+  });
+
   it("edits and removes a rule from its chip", async () => {
     const height = { field: "height", op: "gte", value: 183 };
     const foot = { field: "preferred_foot", op: "in", value: ["right"] };

@@ -9,6 +9,7 @@ use crate::features::moneyball::columns::statistic_column_of;
 use crate::features::moneyball::kept_stats;
 use crate::features::moneyball::persistence::test_support::insert_statistics_row;
 use crate::features::moneyball::{is_lower_is_better_statistic_key, MONEYBALL_STATISTIC_KEYS};
+use crate::features::planner::recruitment_scope::save_scope;
 use crate::features::planner::tactic::{
     default_tactic, get_tactic, save_tactic, RecruitmentFilter,
 };
@@ -355,6 +356,18 @@ impl Fixture {
             })
             .collect();
         save_tactic(&self.conn, self.save_id, &tactic).expect("save recruitment filters");
+    }
+
+    pub(super) fn set_recruitment_scope(&self, filters: &[(&str, &str, serde_json::Value)]) {
+        let scope = filters
+            .iter()
+            .map(|(field, op, value)| RecruitmentFilter {
+                field: (*field).to_string(),
+                op: (*op).to_string(),
+                value: value.clone(),
+            })
+            .collect::<Vec<_>>();
+        save_scope(&self.conn, self.save_id, &scope).expect("save recruitment scope");
     }
 
     /// Assigns the player to a slot of the Senior first string, creating the string if needed.

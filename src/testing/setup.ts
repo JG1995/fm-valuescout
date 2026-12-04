@@ -84,8 +84,10 @@ import {
   resolvePlannerTacticOptionsIpcMock,
   resolvePlannerTeamRemovalImpactsIpcMock,
   resolvePlannerUnassignedPlayersIpcMock,
+  resolveRecruitmentScopeIpcMock,
   resolveSavePlannerTacticIpcMock,
   resolveSavePlannerTeamsIpcMock,
+  resolveSaveRecruitmentScopeIpcMock,
   resolveSetManagedClubIpcMock,
   resolveSetPlannerAssignmentPinnedIpcMock,
   resolveSetPlannerOptimizeForIpcMock,
@@ -384,6 +386,14 @@ function registerIpcMocks() {
 
     if (cmd === "get_planner_tactic") {
       return resolvePlannerTacticIpcMock(args);
+    }
+
+    if (cmd === "get_recruitment_scope") {
+      return resolveRecruitmentScopeIpcMock(args);
+    }
+
+    if (cmd === "save_recruitment_scope") {
+      return resolveSaveRecruitmentScopeIpcMock(args);
     }
 
     if (cmd === "get_planner_tactic_options") {

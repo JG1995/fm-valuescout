@@ -52,6 +52,7 @@ import {
   resolvePlannerTacticIpcMock,
   setManagedClubIpcMock,
   setPlannerTacticForContext,
+  setRecruitmentScopeIpcMock,
 } from "@/testing/planner-ipc-mock";
 import { renderWithProviders } from "@/testing/render-with-providers";
 import {
@@ -3608,6 +3609,47 @@ describe("search route", () => {
 
     await screen.findByText("General Scout");
     expect(screen.queryByRole("combobox", { name: "Shortlist" })).toBeNull();
+  });
+
+  it("narrows Search to the save's recruitment scope until it is turned off for the search", async () => {
+    const user = userEvent.setup();
+    await resolveLoadDataIpcMock();
+    setRecruitmentScopeIpcMock([
+      { field: "nationality", op: "in", value: ["Norway", "Sweden"] },
+    ]);
+    setSearchPlayersOverride([playerNamed("General Scout", 160)]);
+    const { router } = renderSearchRoute("/search");
+
+    const toolbar = await screen.findByRole("toolbar", {
+      name: "Player results toolbar",
+    });
+    await within(toolbar).findByRole("button", {
+      name: "Recruitment scope: Nationality: Norway, Sweden",
+    });
+    await waitFor(() =>
+      expect(getLastSearchPlayersArgs()).toMatchObject({
+        recruitmentScope: true,
+      }),
+    );
+
+    await user.click(
+      within(toolbar).getByRole("button", {
+        name: "Turn off recruitment scope",
+      }),
+    );
+    await waitFor(() =>
+      expect(getLastSearchPlayersArgs()).toMatchObject({
+        recruitmentScope: false,
+      }),
+    );
+    expect(router.state.location.search).toMatchObject({ scopeOff: true });
+
+    await user.click(
+      within(toolbar).getByRole("button", { name: "Apply recruitment scope" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("scopeOff"),
+    );
   });
 
   it("restricts Search to the selected shortlist and starts each save context with none", async () => {

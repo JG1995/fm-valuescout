@@ -35,6 +35,7 @@ describe("search player fetch", () => {
       [],
       "own",
       null,
+      false,
       "search",
     );
     expect(lastArgs()).toMatchObject({ tableId: "search" });
@@ -51,6 +52,7 @@ describe("search player fetch", () => {
       [],
       "own",
       null,
+      false,
       context,
     );
     const named = searchPlayersQueryOptions(
@@ -63,6 +65,7 @@ describe("search player fetch", () => {
       [],
       "own",
       null,
+      false,
       context,
       "search",
     );

@@ -796,6 +796,7 @@ fn search_player_page(
         requested_fields: &shape.fields,
         comparison: shape.comparison,
         shortlist_id: None,
+        recruitment_scope: false,
     };
     search_players(
         db,

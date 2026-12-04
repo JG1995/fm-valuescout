@@ -19,16 +19,19 @@ type Editing = {
 };
 
 /**
- * Edits one tactic slot's recruitment filters with Search's filter chips and
- * rule editor. Rules arrive and leave in Search's IPC form; a disabled
+ * Edits one tactic slot's recruitment filters, or the save's recruitment
+ * scope, with Search's filter chips and rule editor. Rules arrive and leave in Search's IPC form; a disabled
  * ancestor fieldset disables every control.
  */
 export function RecruitmentFilterEditor({
   filters,
   onChange,
+  percentileNote,
 }: {
   filters: readonly FilterRuleIpc[];
   onChange: (filters: FilterRuleIpc[]) => void;
+  /** Whom a percentile ranks against, when not one slot's peers. */
+  percentileNote?: string;
 }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const addRef = useRef<HTMLSpanElement>(null);
@@ -118,6 +121,7 @@ export function RecruitmentFilterEditor({
           rule={editing.rule}
           isNew={editing.index === null}
           view="slot"
+          percentileNote={percentileNote}
           onApply={(rule) => {
             replace(editing.index, rule);
             close();

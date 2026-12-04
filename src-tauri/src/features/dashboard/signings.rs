@@ -22,6 +22,7 @@ use crate::features::planner::fit::{
     tactic_adjusted_score,
 };
 use crate::features::planner::optimizer::{allocate_lanes, OptimizerCandidate};
+use crate::features::planner::recruitment_scope::scope_rules;
 use crate::features::planner::tactic::{
     base_position, default_tactic, read_tactic, PlannerTactic, TacticLane,
 };
@@ -29,6 +30,7 @@ use crate::features::player_metrics::compact::{
     assert_read_models_complete, player_current_column, player_metrics_join, PLAYER_METRICS_ALIAS,
     SCORE_MODEL_VERSION,
 };
+use crate::features::search::filter::FilterRule;
 use crate::features::search::realistic_signing;
 
 use super::club_snapshot_id;
@@ -282,6 +284,7 @@ pub(crate) fn score_signings(
         return Ok(None);
     };
     let tactic = read_tactic(conn, save_id)?;
+    let recruitment_scope = scope_rules(conn, save_id)?;
     let mode = request.mode;
     let kept = kept_stats_snapshots(conn, snapshot_id)?;
     let season_stats_available = !kept.is_empty() || snapshot_has_percentiles(conn, snapshot_id)?;
@@ -296,10 +299,14 @@ pub(crate) fn score_signings(
         season_stats_available && (mode == ScoreMode::Moneyball || request.season_stats);
 
     // Moneyball scores and percentile filters rank statistics within comparison groups: the
-    // roles' families, and the slot's group for custom metrics and filters.
+    // roles' families, and the slot's group for custom metrics and filters. A percentile rule
+    // of the recruitment scope ranks within every slot's group.
+    let scope_ranks = recruitment_scope
+        .iter()
+        .any(|rule| rule.op.starts_with("pct_"));
     let ranks_slot = |lane: &TacticLane| {
         (mode == ScoreMode::Moneyball && !lane.custom_metric_keys.is_empty())
-            || (season_stats && has_percentile_filter(lane))
+            || (season_stats && (scope_ranks || has_percentile_filter(lane)))
     };
     let ranks =
         season_stats && (mode == ScoreMode::Moneyball || tactic.lanes.iter().any(ranks_slot));
@@ -348,6 +355,7 @@ pub(crate) fn score_signings(
             snapshot_id,
             scope,
             &tactic,
+            &recruitment_scope,
             mode,
             season_stats,
             &sources,
@@ -667,6 +675,7 @@ fn load_players(
     snapshot_id: i64,
     scope: PlayerScope<'_>,
     tactic: &PlannerTactic,
+    recruitment_scope: &[FilterRule],
     mode: ScoreMode,
     season_stats: bool,
     sources: &[StatsSource],
@@ -760,7 +769,12 @@ fn load_players(
     };
     let candidates = !matches!(scope, PlayerScope::Club);
     let filters = if candidates {
-        SlotFilters::load(tactic, bind_values.len() + 1, season_stats)?
+        SlotFilters::load(
+            tactic,
+            recruitment_scope,
+            bind_values.len() + 1,
+            season_stats,
+        )?
     } else {
         None
     };
@@ -771,10 +785,15 @@ fn load_players(
         ScoreMode::Moneyball => 3,
     };
     let mut extra_columns = Vec::new();
+    let mut recruitment_scope_sql = String::new();
     if let Some(filters) = &filters {
         let (columns, params) = filters.columns();
         extra_columns.extend(columns);
         bind_values.extend(params);
+        if let Some(scope) = filters.scope_sql() {
+            recruitment_scope_sql = format!(" AND {}", scope.sql);
+            bind_values.extend(scope.params.iter().cloned());
+        }
     }
     // General mode reads season stats only for the minimum minutes or a filter.
     let general_reads_stats = mode == ScoreMode::General
@@ -833,7 +852,7 @@ fn load_players(
                 players.current_club_uid, players.market_value_gbp, players.preferred_foot,
                 players.positions_json, {score_columns}{filter_columns}
          FROM {from_sql}
-         WHERE players.snapshot_id = ?1 AND {scope_sql}
+         WHERE players.snapshot_id = ?1 AND {scope_sql}{recruitment_scope_sql}
          {order_sql}"
     );
     let score_bases = tactic
