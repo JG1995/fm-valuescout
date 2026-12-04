@@ -202,6 +202,29 @@ fn a_chosen_slot_replaces_the_suggestion_until_it_is_cleared() {
 }
 
 #[test]
+fn a_pinned_suggestion_stays_his_slot_when_the_suggestion_moves() {
+    let (_temp_dir, conn, save_id) = winger_who_will_be_a_striker();
+    let tactic = tactic::get_tactic(&conn, save_id).expect("tactic");
+    let snapshot_id = current_snapshot_id(&conn, save_id);
+    let striker = lane_index(&tactic, "centre_forward");
+
+    choose_slot(&conn, save_id, snapshot_id, 77, Some("centre_forward")).expect("pin it");
+    // He can no longer play up front, so the wing is now suggested.
+    set_player_positions(&conn, save_id, 77, r#"{"AMR": 18, "MR": 18}"#);
+
+    let development = slots(&conn, save_id, &tactic)
+        .of(77)
+        .cloned()
+        .expect("development");
+    assert_eq!(
+        development.suggested,
+        Some(lane_index(&tactic, "right_winger"))
+    );
+    assert_eq!(development.chosen, Some(striker));
+    assert!(development.locked);
+}
+
+#[test]
 fn a_choice_needs_a_slot_of_the_tactic_and_a_player_at_the_club() {
     let (_temp_dir, conn, save_id) = winger_who_will_be_a_striker();
     let tactic = tactic::get_tactic(&conn, save_id).expect("tactic");
