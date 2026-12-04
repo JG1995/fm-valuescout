@@ -34,6 +34,8 @@ type SearchFilterBarProps = {
   fieldRequest?: FilterFieldRequest | null;
   /** Controls beside Add filter, such as Saved filters. */
   filterActions?: ReactNode;
+  /** Shown ahead of the applied filters, such as the recruitment scope. */
+  filterLead?: ReactNode;
   summary?: ReactNode;
   columnsControl?: ReactNode;
   datasetToggles?: ReactNode;
@@ -59,6 +61,7 @@ export function SearchFilterBar({
   comparison,
   fieldRequest,
   filterActions,
+  filterLead,
   summary,
   columnsControl,
   datasetToggles,
@@ -137,19 +140,24 @@ export function SearchFilterBar({
           </span>
         }
         filterChips={
-          appliedRules.length > 0 ? (
-            <SearchFilterStrip
-              rules={rules}
-              combine={combine}
-              onRulesChange={onRulesChange}
-              onCombineChange={(next) => onApply(rules, next)}
-              onEditRule={(ruleId, anchor) => {
-                const rule = rules.find((candidate) => candidate.id === ruleId);
-                if (rule) {
-                  setEditing({ kind: "edit", rule, anchor });
-                }
-              }}
-            />
+          filterLead || appliedRules.length > 0 ? (
+            <>
+              {filterLead}
+              <SearchFilterStrip
+                rules={rules}
+                combine={combine}
+                onRulesChange={onRulesChange}
+                onCombineChange={(next) => onApply(rules, next)}
+                onEditRule={(ruleId, anchor) => {
+                  const rule = rules.find(
+                    (candidate) => candidate.id === ruleId,
+                  );
+                  if (rule) {
+                    setEditing({ kind: "edit", rule, anchor });
+                  }
+                }}
+              />
+            </>
           ) : undefined
         }
         onClearAll={appliedRules.length > 0 ? onClearAll : undefined}

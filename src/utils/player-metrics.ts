@@ -1,3 +1,4 @@
+import { NATION_NAMES } from "@/utils/nations";
 import {
   HIDDEN_ATTRIBUTE_KEYS,
   labelFromPascal,
@@ -112,6 +113,18 @@ const STRING_OPERATORS: readonly PlayerMetricOperator[] = [
   { id: "is", label: "is" },
   { id: "is_not", label: "is not" },
 ];
+
+/** Nationality: text matches, or a choice of nations matched against all of a player's. */
+const NATIONALITY_OPERATORS: readonly PlayerMetricOperator[] = [
+  ...STRING_OPERATORS,
+  { id: "in", label: "is any of" },
+  { id: "not_in", label: "is none of" },
+];
+
+const NATION_OPTIONS = NATION_NAMES.map((name) => ({
+  value: name,
+  label: name,
+}));
 
 const INTEGER_OPERATORS: readonly PlayerMetricOperator[] = [
   { id: "gte", label: "at least" },
@@ -292,7 +305,8 @@ const PLAYER_METRIC_DEFINITIONS: readonly PlayerMetricDefinition[] = [
     category: "identity",
     kind: "string",
     defaultWidth: 160,
-    operators: STRING_OPERATORS,
+    operators: NATIONALITY_OPERATORS,
+    enumOptions: NATION_OPTIONS,
   },
   {
     id: "height",

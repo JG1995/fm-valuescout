@@ -25,6 +25,7 @@ export const searchKeys = {
     requestedFields: string[] = [],
     comparison: MoneyballComparison = "own",
     shortlistId: number | null = null,
+    recruitmentScope = false,
     context: SearchPlayerPageContext = {
       activeSave: null,
       currentSnapshot: null,
@@ -42,6 +43,7 @@ export const searchKeys = {
         requestedFields,
         comparison,
         shortlistId,
+        recruitmentScope,
         context,
       },
     ] as const,

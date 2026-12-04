@@ -355,6 +355,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
               : [],
         })),
       };
+      let recruitmentScope = [];
       const plannerTacticStore = new Map([
         ["1:save-token-1", JSON.parse(JSON.stringify(plannerTactic))],
       ]);
@@ -2920,6 +2921,19 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
                 { roleId: "central_outlet_centre_forward_oop", displayName: "Central Outlet Centre Forward", phase: "out_of_possession", positionTags: ["ST"] },
               ],
             };
+          }
+
+          if (cmd === "get_recruitment_scope") {
+            const { saveId, contextToken } = validatePlannerTacticContext(args);
+            ensurePlannerSaveContext(saveId, contextToken);
+            return JSON.parse(JSON.stringify(recruitmentScope));
+          }
+
+          if (cmd === "save_recruitment_scope") {
+            const { saveId, contextToken } = validatePlannerTacticContext(args);
+            ensurePlannerSaveContext(saveId, contextToken);
+            recruitmentScope = JSON.parse(JSON.stringify(args?.filters ?? []));
+            return null;
           }
 
           if (cmd === "save_planner_tactic") {

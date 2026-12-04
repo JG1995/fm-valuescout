@@ -933,34 +933,80 @@ fn a_percentile_filter_ranks_a_signing_among_the_slots_position_peers() {
         fixture.set_season_stats(uid, 50.0, &[]);
         fixture.set_statistics(uid, &[("progressive_passes", progressive_passes)]);
     }
-    fixture.set_recruitment_filters(
-        "left_centre_back",
-        &[
-            ("moneyball.progressive_passes", "pct_gte", json!(60)),
-            ("moneyball.minutes", "gte", json!(900)),
-        ],
-    );
-
-    let signings = signings(
-        &fixture,
-        SigningsRequest {
-            lane_id: Some("left_centre_back"),
-            ..GENERAL
-        },
-    );
+    let rules = [
+        ("moneyball.progressive_passes", "pct_gte", json!(60)),
+        ("moneyball.minutes", "gte", json!(900)),
+    ];
+    let request = SigningsRequest {
+        lane_id: Some("left_centre_back"),
+        ..GENERAL
+    };
 
     // The peers are 5, 10, 20, and 40: the striker's familiarity of 14 leaves him out, and
     // the 15 of the defensive midfielder brings him in. 20 then ranks at the 67th percentile;
     // with the striker, or without the midfielder, it would rank at the 50th. The target
-    // without season statistics cannot be ranked.
-    let mut recommended = signings
-        .recommendations
-        .iter()
-        .map(|recommendation| recommendation.uid)
-        .collect::<Vec<_>>();
-    recommended.sort_unstable();
-    assert_eq!(recommended, [10, 11]);
-    assert_eq!(signings.filtered_out, 1);
+    // without season statistics cannot be ranked: the slot's filters hold him back, and the
+    // recruitment scope's minutes rule keeps him from being a candidate at all.
+    fixture.set_recruitment_filters("left_centre_back", &rules);
+    let slot_filtered = signings(&fixture, request);
+    assert_eq!(uids(&slot_filtered.recommendations), [10, 11]);
+    assert_eq!(slot_filtered.filtered_out, 1);
+
+    fixture.set_recruitment_filters("left_centre_back", &[]);
+    fixture.set_recruitment_scope(&rules);
+    let scoped = signings(&fixture, request);
+    assert_eq!(uids(&scoped.recommendations), [10, 11]);
+    assert_eq!(scoped.filtered_out, 0);
+    // At the 70th percentile the average target's 67th falls short.
+    fixture.set_recruitment_scope(&[("moneyball.progressive_passes", "pct_gte", json!(70))]);
+    assert_eq!(uids(&signings(&fixture, request).recommendations), [10]);
+}
+
+#[test]
+fn the_recruitment_scope_holds_back_signings_outside_it_but_never_the_clubs_own_players() {
+    let fixture = open_with_players(&[
+        player(1, "Left-Footed Home Centre Back", HOME_CLUB, "DC"),
+        player(2, "Other Home Centre Back", HOME_CLUB, "DC"),
+        player(10, "Right-Footed Target", OTHER_CLUB, "DC"),
+        player(11, "Left-Footed Target", OTHER_CLUB, "DC"),
+    ]);
+    for (uid, score) in [(1, 50), (2, 40), (10, 70), (11, 80)] {
+        fixture.set_slot_score(uid, "left_centre_back", score);
+        fixture.set_slot_score(uid, "right_centre_back", score);
+    }
+    for (uid, foot) in [(1, "left"), (2, "right"), (10, "right"), (11, "left")] {
+        fixture.set_player_column(uid, "preferred_foot", foot);
+    }
+    fixture.set_recruitment_scope(&[("preferred_foot", "in", json!(["right"]))]);
+    let shortlist = fixture.add_shortlist("Targets", &[10, 11]);
+
+    for request in [
+        GENERAL,
+        SigningsRequest {
+            shortlist_id: Some(shortlist),
+            ..GENERAL
+        },
+    ] {
+        let signings = signings(&fixture, request);
+
+        // Only the right-footed target is a candidate, for whichever slot he improves most,
+        // and the scope's misses are no slot's filtered-out players.
+        assert_eq!(uids(&signings.recommendations), [10]);
+        assert_eq!(signings.filtered_out, 0);
+        for lane_id in ["left_centre_back", "right_centre_back"] {
+            assert_ne!(
+                slot(&signings, lane_id)
+                    .best_signing
+                    .as_ref()
+                    .map(|best| best.uid),
+                Some(11)
+            );
+        }
+        // The left-footed home player still starts.
+        let starters = ["left_centre_back", "right_centre_back"]
+            .map(|lane_id| incumbent(&signings, lane_id).map(|(uid, ..)| uid));
+        assert!(starters.contains(&Some(1)), "{starters:?}");
+    }
 }
 
 #[test]

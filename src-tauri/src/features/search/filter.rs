@@ -848,6 +848,21 @@ fn compile_string_list_rule(
     value: &FilterValue,
     next_index: &mut usize,
 ) -> Result<(String, Vec<Value>), String> {
+    if matches!(op, "in" | "not_in") {
+        let choices = value_as_text_list(value)?;
+        let placeholders = choices
+            .iter()
+            .map(|_| next_placeholder(next_index))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let negation = if op == "in" { "" } else { "NOT " };
+        return Ok((
+            format!(
+                "{negation}EXISTS (SELECT 1 FROM json_each({column}) AS n WHERE typeof(n.value) = 'text' AND n.value COLLATE NOCASE IN ({placeholders}))"
+            ),
+            choices.into_iter().map(Value::Text).collect(),
+        ));
+    }
     let text = value_as_text(value)?;
     let placeholder = next_placeholder(next_index);
 

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { fieldLabelClasses } from "@/components/ui/field/field-styles";
 import { SelectField } from "@/components/ui/field/select-field";
 import { TextField } from "@/components/ui/field/text-field";
@@ -13,6 +13,11 @@ import {
   isFilterRuleComplete,
   valueShapeForOperator,
 } from "../utils/filter-registry";
+
+/** Past this many choices, a list shows the chosen ones and those its Find field matches. */
+const SEARCHABLE_CHOICES = 24;
+/** The most matches a Find field shows at once. */
+const MAX_MATCHES = 30;
 
 /** Why a rule cannot apply yet, shown under its value; undefined when complete. */
 export function filterValueError(
@@ -66,6 +71,7 @@ export function FilterConditionFields({
   const percentile = isPercentileOperator(rule.op);
   const whole = field.kind === "integer" && !percentile;
   const errorId = useId();
+  const [choiceQuery, setChoiceQuery] = useState("");
 
   const changeOperator = (op: string) => {
     // A different value shape or scale (raw vs percentile) starts a fresh value.
@@ -164,11 +170,57 @@ export function FilterConditionFields({
     }
     case "list": {
       const chosen = new Set(value.value);
+      const options = field.enumOptions ?? [];
+      const searchable = options.length > SEARCHABLE_CHOICES;
+      const query = choiceQuery.trim().toLowerCase();
+      const matches =
+        query === ""
+          ? []
+          : options
+              .filter(
+                (option) =>
+                  !chosen.has(option.value) &&
+                  option.label.toLowerCase().includes(query),
+              )
+              .slice(0, MAX_MATCHES);
+      const shown = searchable
+        ? [...options.filter((option) => chosen.has(option.value)), ...matches]
+        : options;
+      const choose = (choice: string, checked: boolean) => {
+        const next = new Set(chosen);
+        if (checked) {
+          next.delete(choice);
+        } else {
+          next.add(choice);
+        }
+        setValue({
+          type: "list",
+          value: options
+            .map((candidate) => candidate.value)
+            .filter((candidate) => next.has(candidate)),
+        });
+      };
       valueControl = (
         <fieldset className="m-0 min-w-0 space-y-1 border-0 p-0">
           <legend className={fieldLabelClasses}>Value</legend>
+          {searchable ? (
+            <TextField
+              label="Find"
+              type="search"
+              value={choiceQuery}
+              onChange={(event) => setChoiceQuery(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter picks the first match instead of applying the rule.
+                if (event.key === "Enter" && matches[0]) {
+                  event.preventDefault();
+                  choose(matches[0].value, false);
+                  setChoiceQuery("");
+                }
+              }}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-1">
-            {field.enumOptions?.map((option) => {
+            {shown.map((option) => {
               const checked = chosen.has(option.value);
               return (
                 <label
@@ -186,20 +238,7 @@ export function FilterConditionFields({
                     checked={checked}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? errorId : undefined}
-                    onChange={() => {
-                      const next = new Set(chosen);
-                      if (checked) {
-                        next.delete(option.value);
-                      } else {
-                        next.add(option.value);
-                      }
-                      setValue({
-                        type: "list",
-                        value: (field.enumOptions ?? [])
-                          .map((candidate) => candidate.value)
-                          .filter((candidate) => next.has(candidate)),
-                      });
-                    }}
+                    onChange={() => choose(option.value, checked)}
                   />
                   {option.label}
                 </label>

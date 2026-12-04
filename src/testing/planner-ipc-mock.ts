@@ -16,6 +16,7 @@ import type {
 } from "@/features/planner/types/role-reference";
 import type {
   PlannerTactic,
+  RecruitmentFilter,
   TacticOptions,
   TacticRoleOption,
 } from "@/features/planner/types/tactic";
@@ -294,6 +295,8 @@ let tacticReadCalls: Array<{ saveId: number; contextToken: string }> = [];
 let tacticOptionsReadCalls: Array<{ saveId: number; contextToken: string }> =
   [];
 let tacticSaveCalls: Array<{ saveId: number; contextToken: string }> = [];
+let recruitmentScope: RecruitmentFilter[] = [];
+let recruitmentScopeSaveCalls: RecruitmentFilter[][] = [];
 let depth: PlannerDepth = buildDefaultDepth();
 let depthError: string | null = null;
 let roleReference: PlannerRoleReference = buildDefaultRoleReference();
@@ -513,6 +516,8 @@ export function resetPlannerIpcMock() {
   tacticReadCalls = [];
   tacticOptionsReadCalls = [];
   tacticSaveCalls = [];
+  recruitmentScope = [];
+  recruitmentScopeSaveCalls = [];
   depth = buildDefaultDepth();
   depthError = null;
   roleReference = buildDefaultRoleReference();
@@ -603,6 +608,29 @@ export function resolvePlannerTacticIpcMock(args?: unknown) {
     return cloneTactic(DEFAULT_TACTIC);
   }
   return cloneTactic(tacticStore.get(`1:save-token-1`) ?? DEFAULT_TACTIC);
+}
+
+export function resolveRecruitmentScopeIpcMock(args: unknown) {
+  const { saveId, contextToken } = validatePlannerTacticContext(args);
+  ensurePlannerSaveContext(saveId, contextToken);
+  return recruitmentScope.map((filter) => ({ ...filter }));
+}
+
+export function resolveSaveRecruitmentScopeIpcMock(args: unknown) {
+  const { saveId, contextToken } = validatePlannerTacticContext(args);
+  ensurePlannerSaveContext(saveId, contextToken);
+  const { filters } = args as { filters: RecruitmentFilter[] };
+  recruitmentScopeSaveCalls.push(filters.map((filter) => ({ ...filter })));
+  recruitmentScope = filters.map((filter) => ({ ...filter }));
+  return null;
+}
+
+export function setRecruitmentScopeIpcMock(filters: RecruitmentFilter[]) {
+  recruitmentScope = filters.map((filter) => ({ ...filter }));
+}
+
+export function getRecruitmentScopeSaveCalls() {
+  return recruitmentScopeSaveCalls.map((filters) => [...filters]);
 }
 
 export function getPlannerTacticIpcMockCalls() {
