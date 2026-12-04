@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-04
+
+### Added
+
+- **Recruitment scope.** A save can hold up to ten filters that every signing must pass, in every slot on the Dashboard and in Player Search, so a rule such as "only Scandinavian players" no longer has to be added to each slot and search. Edit it with the telescope button in **Recommended signings** on the Dashboard; once set, a chip there names its rules. Player Search shows the chip ahead of its filters, and its × turns the scope off for that search without changing the saved rules. The scope never applies to your own club's players on the Dashboard or to the Ctrl+K name lookup. In Player Search it applies to your own players too.
+- **Nationality filters for several nations.** Nationality offers **is any of** and **is none of**, with a field to find nations.
+- **Pin a suggested development slot.** On Training, a player who follows the suggested slot gets a pin button in **Develops as**. Pinning keeps that slot as your choice when the suggestion later moves after Load Data, an age change, or a settings change. While the pinned slot is still the suggested one, **Unpin** returns the player to the suggestion; once the suggestion moves, **Use suggested …** does.
+
+### Fixed
+
+- **Staff shortlists with an empty entry.** A save can hold a shortlist entry that points at nobody, apparently left by a person FM removed. One such entry made Load Data reject the whole staff shortlist as failing a data check and keep the previous one. Empty entries are now skipped on staff and player shortlists, so the next Load Data reads the staff shortlist again.
+
 ## [0.43.0] - 2026-12-03
 
 ### Added
