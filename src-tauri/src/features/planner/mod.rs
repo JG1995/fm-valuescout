@@ -7,6 +7,7 @@ mod fm_training;
 mod loans;
 pub(crate) mod optimizer;
 mod outlook;
+pub mod recruitment_scope;
 mod role_reference;
 pub mod squad;
 mod standout;

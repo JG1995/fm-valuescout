@@ -14,6 +14,7 @@ describe("searchKeys.players", () => {
       [],
       "own",
       null,
+      false,
       {
         activeSave: { id: 1, contextToken: "save-token" },
         currentSnapshot: { id: 2, saveId: 1 },
@@ -48,6 +49,7 @@ describe("searchKeys.players", () => {
       ["position", "role.goalkeeper_ip"],
       "own",
       null,
+      false,
       contextOne,
     );
     const roleThenPosition = searchKeys.players(
@@ -60,6 +62,7 @@ describe("searchKeys.players", () => {
       ["role.goalkeeper_ip", "position"],
       "own",
       null,
+      false,
       contextOne,
     );
 
@@ -75,6 +78,7 @@ describe("searchKeys.players", () => {
         [],
         "own",
         null,
+        false,
         contextTwo,
       ),
     );
@@ -102,10 +106,29 @@ describe("searchKeys.players", () => {
         [],
         "own",
         shortlistId,
+        false,
         context,
       );
 
     expect(pageKey(1)).not.toEqual(pageKey(null));
     expect(pageKey(1)).not.toEqual(pageKey(2));
+  });
+
+  it("keeps whether the recruitment scope applies in the page cache identity", () => {
+    const pageKey = (recruitmentScope: boolean) =>
+      searchKeys.players(
+        0,
+        50,
+        "ca",
+        "desc",
+        [],
+        "and",
+        [],
+        "own",
+        null,
+        recruitmentScope,
+      );
+
+    expect(pageKey(true)).not.toEqual(pageKey(false));
   });
 });

@@ -156,6 +156,7 @@ pub async fn search_players(
     requested_fields: Option<Vec<String>>,
     comparison: Option<String>,
     shortlist_id: Option<i64>,
+    recruitment_scope: Option<bool>,
     table_id: Option<String>,
     db: State<'_, Db>,
     caches: State<'_, SearchCaches>,
@@ -172,6 +173,7 @@ pub async fn search_players(
         requested_fields,
         comparison,
         shortlist_id,
+        recruitment_scope.unwrap_or(false),
     )?;
     let table = table_id.as_deref().map(parse_table_id).transpose()?;
     let ticket = table
@@ -196,6 +198,7 @@ struct PlayerSearch {
     requested_fields: Vec<String>,
     comparison: Comparison,
     shortlist_id: Option<i64>,
+    recruitment_scope: bool,
 }
 
 impl PlayerSearch {
@@ -210,6 +213,7 @@ impl PlayerSearch {
         requested_fields: Option<Vec<String>>,
         comparison: Option<String>,
         shortlist_id: Option<i64>,
+        recruitment_scope: bool,
     ) -> Result<Self, String> {
         let comparison = comparison
             .as_deref()
@@ -246,6 +250,7 @@ impl PlayerSearch {
             requested_fields: requested_fields.unwrap_or_default(),
             comparison,
             shortlist_id,
+            recruitment_scope,
         })
     }
 
@@ -259,6 +264,7 @@ impl PlayerSearch {
             requested_fields: &self.requested_fields,
             comparison: self.comparison,
             shortlist_id: self.shortlist_id,
+            recruitment_scope: self.recruitment_scope,
         }
     }
 }
@@ -372,6 +378,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             )
             .map(|search| search.sort_by)
         };
@@ -435,6 +442,7 @@ mod tests {
                     Some(fields.iter().map(|field| field.to_string()).collect()),
                     None,
                     None,
+                    false,
                 )?;
                 let registry = TableRegistry::default();
                 let ticket = registry.arrive("search", "first page");

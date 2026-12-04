@@ -432,6 +432,7 @@ export function SigningsWorkspace({
   shortlists,
   graphics,
   describeRecruitmentFilter,
+  scopeControl,
   seasonStats,
   onSeasonStatsChange,
 }: {
@@ -445,6 +446,8 @@ export function SigningsWorkspace({
   graphics: DashboardGraphics;
   /** A short label for a recruitment filter rule, such as `Height ≥ 183`. */
   describeRecruitmentFilter: (filter: DashboardRecruitmentFilter) => string;
+  /** The save's recruitment scope, beside the choice of candidates. */
+  scopeControl?: ReactNode;
 }) {
   const [chosenShortlistId, setChosenShortlistId] = useState<number | null>(
     null,
@@ -523,6 +526,7 @@ export function SigningsWorkspace({
             </optgroup>
           </select>
         ) : null}
+        {scopeControl}
         <ScoreModeToggle mode={mode} onChange={onModeChange} />
         <SeasonStatsToggle
           mode={mode}

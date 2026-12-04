@@ -39,6 +39,7 @@ export function fetchSearchPlayers(
   requestedFields: string[] = [],
   comparison: MoneyballComparison = "own",
   shortlistId: number | null = null,
+  recruitmentScope = false,
   tableId?: SearchTableId,
 ) {
   const applied = completeFilterRules(filters);
@@ -50,6 +51,7 @@ export function fetchSearchPlayers(
     requestedFields,
     comparison,
     shortlistId,
+    recruitmentScope,
     ...(tableId ? { tableId } : {}),
     ...(applied.length > 0
       ? {

@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension, Row};
 
@@ -16,6 +16,7 @@ use crate::features::moneyball::kept_stats::{
 };
 use crate::features::moneyball::role_catalog::{builtin_catalog, RoleDefinition};
 use crate::features::planner::fit::{lane_statistic_keys, FULL_FAMILIARITY};
+use crate::features::planner::recruitment_scope::scope_rules;
 use crate::features::planner::tactic::{base_position, read_tactic, TacticLane};
 use crate::features::player_metrics::{
     club_dna::SCORE_MODEL_VERSION,
@@ -32,8 +33,8 @@ use crate::features::player_metrics::{
 use super::filter::{
     ast_reads_season_stats, compile_filters, compile_filters_with_club_dna,
     current_role_ids_from_ast, has_post_cohort_rules, moneyball_percentile_keys_from_ast,
-    moneyball_role_ids_from_ast, post_cohort_rules_match, potential_role_ids_from_ast,
-    without_post_cohort_rules, CombineMode, FilterAst,
+    moneyball_role_ids_from_ast, parse_filter_ast, post_cohort_rules_match,
+    potential_role_ids_from_ast, without_post_cohort_rules, CombineMode, FilterAst,
 };
 use super::season_scores::{lane_group, tactic_lane, PlayerFit, SeasonSources};
 
@@ -256,6 +257,8 @@ pub struct SearchPlayersRequest<'a> {
     pub comparison: Comparison,
     /// Restrict the results to this player shortlist of the save.
     pub shortlist_id: Option<i64>,
+    /// Whether the results are only players the save's recruitment scope holds.
+    pub recruitment_scope: bool,
 }
 
 /// One table query's complete row order, computed once per data generation.
@@ -274,12 +277,13 @@ pub type PlayerOrderCache = ResultCache<PlayerOrder>;
 /// limit, and requested fields only choose which rows and columns a window shows.
 pub fn search_query_fingerprint(request: &SearchPlayersRequest<'_>) -> String {
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}",
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{}",
         request.filter_ast,
         request.sort_by,
         request.sort_dir,
         request.comparison,
         request.shortlist_id,
+        request.recruitment_scope,
     )
 }
 
@@ -377,17 +381,62 @@ fn compute_order(
     }
     let scored = request.filter_ast.is_some_and(has_post_cohort_rules)
         || request.sort_by.is_moneyball_score();
-    let uids = if scored {
+    let mut uids = if scored {
         scored_order(conn, snapshot_id, groups, request, cancellation)?
     } else {
         sql_order(conn, snapshot_id, request, cancellation)?
     };
+    if request.recruitment_scope {
+        if let Some(held) =
+            recruitment_scope_uids(conn, generation, groups, request, snapshot_id, cancellation)?
+        {
+            uids.retain(|uid| held.contains(uid));
+        }
+    }
     Ok(PlayerOrder {
         generation,
         state: SearchPlayersPageState::Ready,
         snapshot_id,
         uids,
     })
+}
+
+/// The players the save's recruitment scope holds, or `None` when it has no rules. Its rules
+/// all apply, whatever the request's combine, and its percentiles rank like the request's.
+// ponytail: the scope's players are computed again with every order the cache misses.
+// Upgrade to caching them per data generation if a scoped first page takes over 100 ms
+// longer than an unscoped one on the 250k `perf-benchmark`.
+fn recruitment_scope_uids(
+    conn: &Connection,
+    generation: u64,
+    groups: &GroupsSource<'_>,
+    request: &SearchPlayersRequest<'_>,
+    snapshot_id: i64,
+    cancellation: &Cancellation,
+) -> Result<Option<HashSet<i64>>, String> {
+    let rules = scope_rules(conn, snapshot_save_id(conn, snapshot_id)?)?;
+    if rules.is_empty() {
+        return Ok(None);
+    }
+    let scope = parse_filter_ast(rules, None)?;
+    let order = compute_order(
+        conn,
+        generation,
+        groups,
+        &SearchPlayersRequest {
+            offset: 0,
+            limit: 0,
+            sort_by: SortField::DEFAULT,
+            sort_dir: SortDir::DEFAULT,
+            filter_ast: Some(&scope),
+            requested_fields: &[],
+            comparison: request.comparison,
+            shortlist_id: request.shortlist_id,
+            recruitment_scope: false,
+        },
+        cancellation,
+    )?;
+    Ok(Some(order.uids.into_iter().collect()))
 }
 
 /// The FROM, WHERE, and ORDER BY of an order's query: the snapshot `?1`, the shortlist, the
@@ -1354,6 +1403,7 @@ mod tests {
                 requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
     }
@@ -1376,6 +1426,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
     }
@@ -1401,6 +1452,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
     }
@@ -1811,6 +1863,7 @@ mod tests {
                 requested_fields,
                 comparison,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
     }
@@ -1895,6 +1948,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("search Moneyball players");
@@ -1952,6 +2006,7 @@ mod tests {
                     requested_fields: &requested_fields,
                     comparison,
                     shortlist_id: None,
+                    recruitment_scope: false,
                 },
             )
             .expect("search Moneyball players")
@@ -2292,6 +2347,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("first page");
@@ -2306,6 +2362,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("second page");
@@ -2367,6 +2424,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("CA and PA work in Moneyball Search");
@@ -2418,6 +2476,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("unrestricted General");
@@ -2435,6 +2494,7 @@ mod tests {
                 requested_fields: &requested_fields,
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("restricted General");
@@ -2462,6 +2522,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: Some(loans),
+                recruitment_scope: false,
             },
         )
         .expect("other shortlist");
@@ -2491,6 +2552,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("filtered restricted General");
@@ -2512,6 +2574,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("paged restricted General");
@@ -2535,6 +2598,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("empty restricted General");
@@ -2566,6 +2630,7 @@ mod tests {
                     requested_fields: &[],
                     comparison: Comparison::Own,
                     shortlist_id: Some(shortlist_id),
+                    recruitment_scope: false,
                 },
             )
             .expect("shortlist probe")
@@ -3718,6 +3783,112 @@ mod tests {
 
         assert_eq!(page.total, 1);
         assert_eq!(page.players[0].name, "Dual");
+
+        // A list keeps a player any of whose nationalities it names, in any case, and its
+        // negation drops him.
+        let names = |op: &str, choices: &[&str]| {
+            let page = search_with_filters(
+                &conn,
+                0,
+                DEFAULT_PAGE_LIMIT,
+                SortField::DEFAULT,
+                SortDir::DEFAULT,
+                vec![filter_rule(
+                    "nationality",
+                    op,
+                    FilterValue::List(
+                        choices
+                            .iter()
+                            .map(|choice| FilterValue::Text(choice.to_string()))
+                            .collect(),
+                    ),
+                )],
+                None,
+            )
+            .expect("nationality list filter");
+            page.players
+                .into_iter()
+                .map(|player| player.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("in", &["eng", "WAL"]), ["Dual", "Welsh"]);
+        assert_eq!(names("in", &["WAL", "IRL"]), ["Welsh"]);
+        assert_eq!(names("not_in", &["SCO", "IRL"]), ["Welsh"]);
+    }
+
+    #[test]
+    fn the_recruitment_scope_narrows_a_search_whatever_its_own_rules_combine() {
+        use crate::features::planner::recruitment_scope::save_scope;
+        use crate::features::planner::tactic::RecruitmentFilter;
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let mut conn = open_migrated(&temp_dir.path().join("scoped.db"));
+        let national = |uid, name: &str, ca, nationality: &str| {
+            player_with_deep_fields(
+                uid,
+                name,
+                ca,
+                DeepPlayerFields {
+                    nationalities: json!([nationality]),
+                    positions: json!({ "MC": 18 }),
+                    attributes: json!({ "Acceleration": 10 }),
+                    hidden: json!({ "Consistency": 10 }),
+                    personality: json!({ "Ambition": 10 }),
+                },
+            )
+        };
+        ingest_players(
+            &mut conn,
+            vec![
+                national(1, "Swede", 150, "SWE"),
+                national(2, "Dane", 140, "DEN"),
+                national(3, "Englishman", 130, "ENG"),
+            ],
+        );
+        let save_id = snapshot_save_id(&conn, current_snapshot_id(&conn)).expect("save");
+        save_scope(
+            &conn,
+            save_id,
+            &[RecruitmentFilter {
+                field: "nationality".to_string(),
+                op: "in".to_string(),
+                value: json!(["SWE", "DEN"]),
+            }],
+        )
+        .expect("save scope");
+        let either = parse_filter_ast(
+            vec![
+                filter_rule("ca", "gte", FilterValue::Integer(145)),
+                filter_rule("name", "contains", FilterValue::Text("English".to_string())),
+            ],
+            Some("or"),
+        )
+        .expect("parse ast");
+        let names = |filter_ast: Option<&FilterAst>, recruitment_scope: bool| {
+            search_players_uncached(
+                &conn,
+                SearchPlayersRequest {
+                    offset: 0,
+                    limit: DEFAULT_PAGE_LIMIT,
+                    sort_by: SortField::DEFAULT,
+                    sort_dir: SortDir::DEFAULT,
+                    filter_ast,
+                    requested_fields: &[],
+                    comparison: Comparison::Own,
+                    shortlist_id: None,
+                    recruitment_scope,
+                },
+            )
+            .expect("search")
+            .players
+            .into_iter()
+            .map(|player| player.name)
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(names(Some(&either), false), ["Swede", "Englishman"]);
+        assert_eq!(names(Some(&either), true), ["Swede"]);
+        assert_eq!(names(None, true), ["Swede", "Dane"]);
     }
 
     #[test]
@@ -5512,6 +5683,7 @@ mod tests {
                 requested_fields: &fields,
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("merged page");
@@ -5600,6 +5772,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("tactic current");
@@ -5635,6 +5808,7 @@ mod tests {
                 requested_fields: &["tactic_potential.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("tactic potential");
@@ -5678,6 +5852,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("desc");
@@ -5697,6 +5872,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("asc");
@@ -5794,6 +5970,7 @@ mod tests {
                 requested_fields: &["tactic_moneyball.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("moneyball mapped");
@@ -5831,6 +6008,7 @@ mod tests {
                 requested_fields: &["tactic_moneyball.centre_forward".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("uncovered");
@@ -5852,6 +6030,7 @@ mod tests {
                 requested_fields: &["tactic_moneyball.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("desc");
@@ -5870,6 +6049,7 @@ mod tests {
                 requested_fields: &["tactic_moneyball.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("filtered");
@@ -5939,6 +6119,7 @@ mod tests {
                 requested_fields: &[],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("sort-only");
@@ -6030,6 +6211,7 @@ mod tests {
                     requested_fields: &[field.to_string()],
                     comparison,
                     shortlist_id: None,
+                    recruitment_scope: false,
                 },
             )
             .expect("custom search")
@@ -6218,6 +6400,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: None,
+                recruitment_scope: false,
             },
         )
         .expect("parity query");
@@ -6282,6 +6465,7 @@ mod tests {
                     requested_fields: &[field.to_string()],
                     comparison: Comparison::Own,
                     shortlist_id: None,
+                    recruitment_scope: false,
                 },
             )
             .expect_err("must fail completeness");
@@ -6301,6 +6485,7 @@ mod tests {
                     requested_fields: &[],
                     comparison: Comparison::Own,
                     shortlist_id: None,
+                    recruitment_scope: false,
                 },
             )
             .expect_err("sort-only must also fail");
@@ -6340,6 +6525,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("restricted general");
@@ -6375,6 +6561,7 @@ mod tests {
                 requested_fields: &["tactic_current.goalkeeper".to_string()],
                 comparison: Comparison::Own,
                 shortlist_id: shortlist,
+                recruitment_scope: false,
             },
         )
         .expect("restricted general nulls last");
@@ -6444,6 +6631,7 @@ mod tests {
                     requested_fields: &["tactic_moneyball.goalkeeper".to_string()],
                     comparison: Comparison::Own,
                     shortlist_id: None,
+                    recruitment_scope: false,
                 },
             )
             .expect("goalkeeper slot page")
@@ -6521,6 +6709,7 @@ mod tests {
                 requested_fields: &self.fields,
                 comparison: Comparison::Own,
                 shortlist_id: self.shortlist_id,
+                recruitment_scope: false,
             }
         }
     }
@@ -6912,6 +7101,7 @@ mod tests {
                 requested_fields: &self.fields,
                 comparison: self.comparison,
                 shortlist_id: self.shortlist_id,
+                recruitment_scope: false,
             }
         }
     }

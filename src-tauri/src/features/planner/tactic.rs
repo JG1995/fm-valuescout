@@ -311,13 +311,7 @@ pub(crate) fn save_tactic_in_tx(
     for (lane_order, lane) in tactic.lanes.iter().enumerate() {
         let custom_metric_keys_json =
             serde_json::to_string(&lane.custom_metric_keys).map_err(|error| error.to_string())?;
-        let recruitment_filters_json = serde_json::Value::Array(
-            lane.recruitment_filters
-                .iter()
-                .map(RecruitmentFilter::to_json)
-                .collect(),
-        )
-        .to_string();
+        let recruitment_filters_json = recruitment_filters_json(&lane.recruitment_filters);
         tx.execute(
             "INSERT INTO planner_tactic_lanes (
                  save_id, lane_order, lane_id, ip_weight, importance_rank, preferred_foot, foot_preference, ip_position, ip_role_id, oop_position, oop_role_id, custom_metric_keys_json, recruitment_filters_json
@@ -444,9 +438,16 @@ fn parse_custom_metric_keys(json: &str) -> Result<Vec<String>, serde_json::Error
         .collect())
 }
 
+/// Recruitment filters in their stored JSON form.
+pub(super) fn recruitment_filters_json(filters: &[RecruitmentFilter]) -> String {
+    serde_json::Value::Array(filters.iter().map(RecruitmentFilter::to_json).collect()).to_string()
+}
+
 /// Keeps the stored rules that still compile, such as after a catalog change. The dashboard
 /// interpolates their statistic keys into SQL, so this filter must stay on the load path.
-fn parse_recruitment_filters(json: &str) -> Result<Vec<RecruitmentFilter>, serde_json::Error> {
+pub(super) fn parse_recruitment_filters(
+    json: &str,
+) -> Result<Vec<RecruitmentFilter>, serde_json::Error> {
     let stored: Vec<serde_json::Value> = serde_json::from_str(json)?;
     Ok(stored
         .into_iter()

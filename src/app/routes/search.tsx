@@ -7,6 +7,7 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 import { DatabaseZap, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
+import { RecruitmentScopeControl } from "@/app/components/recruitment-scope-control";
 import { clearPlayerResultContext } from "@/app/player-result-context";
 import { slotSearchFilters } from "@/app/slot-search-filters";
 import { playerResultContextMutationKey } from "@/components/player-table/player-result-context";
@@ -32,6 +33,7 @@ import { MoneyballLeagueToggle } from "@/features/moneyball/components/moneyball
 import { MoneyballStatsAsOf } from "@/features/moneyball/components/moneyball-profile-panel";
 import { plannerTacticOptionsQueryOptions } from "@/features/planner/api/planner-tactic-options-query-options";
 import { plannerTacticQueryOptions } from "@/features/planner/api/planner-tactic-query-options";
+import { recruitmentScopeQueryOptions } from "@/features/planner/api/recruitment-scope";
 import type { TacticContextBoundaryState } from "@/features/planner/components/tactic-context-boundary";
 import { TacticContextBoundary } from "@/features/planner/components/tactic-context-boundary";
 import type {
@@ -150,6 +152,8 @@ export type SearchRouteSearch = {
   combine: FilterCombineMode;
   /** Whom statistic percentiles rank against; `own` is left out of the URL. */
   comparison?: MoneyballComparison;
+  /** Turns the save's recruitment scope off for this search; on is left out of the URL. */
+  scopeOff?: true;
   shortlistOnly?: boolean;
 };
 
@@ -178,6 +182,7 @@ export const Route = createFileRoute("/search")({
       filters,
       combine: parseSearchCombine(search.combine),
       comparison: comparison === "own" ? undefined : comparison,
+      scopeOff: search.scopeOff === true ? true : undefined,
       shortlistOnly: legacyShortlist
         ? true
         : parseShortlistOnly(search.shortlistOnly),
@@ -201,12 +206,15 @@ export const Route = createFileRoute("/search")({
       });
     }
   },
-  loaderDeps: ({ search: { sort, dir, filters, combine, comparison } }) => ({
+  loaderDeps: ({
+    search: { sort, dir, filters, combine, comparison, scopeOff },
+  }) => ({
     sort,
     dir,
     filters,
     combine,
     comparison: comparison ?? "own",
+    recruitmentScope: scopeOff !== true,
   }),
   loader: async ({ context: { queryClient }, deps, cause }) => {
     const [snapshot, saves] = await Promise.all([
@@ -236,6 +244,7 @@ export const Route = createFileRoute("/search")({
             usePlayerTableStore.getState().layouts[TABLE_ID].columnIds,
           ),
           comparison: deps.comparison,
+          recruitmentScope: deps.recruitmentScope,
           shortlistId: selectedShortlistId(
             usePlayerShortlistSelectionStore.getState().selections[
               playerShortlistSelectionKey(context)
@@ -396,6 +405,7 @@ function SearchPageContent() {
     filters: filterUrls,
     combine,
     comparison: routeMoneyballComparison,
+    scopeOff,
     shortlistOnly: routeShortlistOnly,
   } = Route.useSearch();
   const comparison = routeMoneyballComparison ?? "own";
@@ -407,8 +417,9 @@ function SearchPageContent() {
       filters: filterUrls,
       combine,
       comparison: routeMoneyballComparison,
+      scopeOff,
     });
-  }, [combine, dir, filterUrls, routeMoneyballComparison, sort]);
+  }, [combine, dir, filterUrls, routeMoneyballComparison, scopeOff, sort]);
   // Only a matching active-save + current-snapshot pair shows results, and
   // its save context scopes the shortlist selection.
   const resultContext =
@@ -520,6 +531,7 @@ function SearchPageContent() {
       filters: FilterRule[];
       combine: FilterCombineMode;
       comparison: MoneyballComparison;
+      scopeOff: boolean;
       replace: boolean;
     }>,
   ) =>
@@ -535,10 +547,36 @@ function SearchPageContent() {
               : previous.filters,
           combine: patch.combine ?? previous.combine,
           comparison: nextComparison === "own" ? undefined : nextComparison,
+          scopeOff:
+            patch.scopeOff === undefined
+              ? previous.scopeOff
+              : patch.scopeOff || undefined,
         };
       },
       replace: patch.replace ?? true,
     });
+
+  const scopeContext = resultContext
+    ? {
+        saveId: resultContext.activeSave.id,
+        contextToken: resultContext.activeSave.contextToken,
+      }
+    : null;
+  const recruitmentScope = useQuery({
+    ...recruitmentScopeQueryOptions(
+      scopeContext ?? { saveId: 0, contextToken: "" },
+    ),
+    enabled: scopeContext !== null,
+  });
+  // Only a save with a scope shows it, so the filter row stays empty without one.
+  const scopeLead =
+    scopeContext && (recruitmentScope.data?.length ?? 0) > 0 ? (
+      <RecruitmentScopeControl
+        context={scopeContext}
+        off={scopeOff === true}
+        onOffChange={(off) => updateSearch({ scopeOff: off })}
+      />
+    ) : undefined;
 
   const selectShortlist = (value: string) => {
     if (activeSaveId === null || activeSaveContextToken === null) return;
@@ -893,6 +931,8 @@ function SearchPageContent() {
               filterCombine={combine}
               comparison={comparison}
               shortlistId={shortlistId}
+              recruitmentScope={scopeOff !== true}
+              filterLead={scopeLead}
               onShortlistMissing={clearMissingShortlist}
               pageContext={{
                 activeSave: {

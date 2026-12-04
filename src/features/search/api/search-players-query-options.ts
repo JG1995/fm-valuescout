@@ -28,6 +28,7 @@ export function searchPlayersQueryOptions(
   requestedFields: string[] = [],
   comparison: MoneyballComparison = "own",
   shortlistId: number | null = null,
+  recruitmentScope = false,
   context?: SearchPlayerPageContext,
   tableId?: SearchTableId,
 ) {
@@ -42,6 +43,7 @@ export function searchPlayersQueryOptions(
       requestedFields,
       comparison,
       shortlistId,
+      recruitmentScope,
       context,
     ),
     queryFn: () =>
@@ -55,6 +57,7 @@ export function searchPlayersQueryOptions(
         requestedFields,
         comparison,
         shortlistId,
+        recruitmentScope,
         tableId,
       ),
   });
@@ -83,6 +86,8 @@ export type SearchFirstPageRequest = {
   requestedFields: string[];
   comparison: MoneyballComparison;
   shortlistId: number | null;
+  /** Whether the save's recruitment scope narrows the results. */
+  recruitmentScope: boolean;
   pageContext: SearchPlayerPageContext;
 };
 
@@ -101,6 +106,7 @@ export function searchFirstPageQueryOptions(
     request.requestedFields,
     request.comparison,
     request.shortlistId,
+    request.recruitmentScope,
     request.pageContext,
     tableId,
   );

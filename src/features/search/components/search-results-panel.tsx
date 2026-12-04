@@ -120,6 +120,10 @@ type SearchResultsPanelProps = {
   comparison: MoneyballComparison;
   /** The selected shortlist, or null for no shortlist restriction. */
   shortlistId: number | null;
+  /** Whether the save's recruitment scope narrows the results. */
+  recruitmentScope: boolean;
+  /** Shown ahead of the applied filters, such as the recruitment scope. */
+  filterLead?: ReactNode;
   /** Called with a requested shortlist that the save no longer has. */
   onShortlistMissing?: (shortlistId: number) => void;
   pageContext: SearchPlayerPageContext;
@@ -256,6 +260,7 @@ function SearchResultsVirtualTable({
   onFilterColumn,
   comparison,
   shortlistId,
+  recruitmentScope,
   pageContext,
   firstPageQueryOptions,
   isReplacementActive,
@@ -277,6 +282,7 @@ function SearchResultsVirtualTable({
   onFilterColumn: (metricId: string) => void;
   comparison: MoneyballComparison;
   shortlistId: number | null;
+  recruitmentScope: boolean;
   pageContext: SearchPlayerPageContext;
   firstPageQueryOptions: ReturnType<typeof searchPlayersQueryOptions>;
   isReplacementActive: boolean;
@@ -348,6 +354,7 @@ function SearchResultsVirtualTable({
         requestedFields,
         comparison,
         shortlistId,
+        recruitmentScope,
         pageContext,
       ),
     [
@@ -355,6 +362,7 @@ function SearchResultsVirtualTable({
       filterCombine,
       filters,
       pageContext,
+      recruitmentScope,
       requestedFields,
       shortlistId,
       sortBy,
@@ -535,6 +543,8 @@ export function SearchResultsPanel({
   datasetToggles,
   comparison,
   shortlistId,
+  recruitmentScope,
+  filterLead,
   onShortlistMissing,
   pageContext,
   orderedLaneIds,
@@ -602,6 +612,7 @@ export function SearchResultsPanel({
       requestedFields,
       comparison,
       shortlistId,
+      recruitmentScope,
       pageContext,
     }),
     [
@@ -609,6 +620,7 @@ export function SearchResultsPanel({
       filterCombine,
       filters,
       pageContext,
+      recruitmentScope,
       requestedFields,
       shortlistId,
       sortBy,
@@ -659,12 +671,14 @@ export function SearchResultsPanel({
           committed.filterCombine,
           committed.comparison,
           committed.shortlistId,
+          committed.recruitmentScope,
         ]) !==
         JSON.stringify([
           requested.filters,
           requested.filterCombine,
           requested.comparison,
           requested.shortlistId,
+          requested.recruitmentScope,
         ])
       ? "filter"
       : committed.sortBy !== requested.sortBy ||
@@ -774,6 +788,7 @@ export function SearchResultsPanel({
       [
         committed.comparison,
         String(committed.shortlistId),
+        String(committed.recruitmentScope),
         committed.filterCombine,
         ...committed.filters.map(
           (rule) =>
@@ -896,6 +911,7 @@ export function SearchResultsPanel({
       onApply={onApplyFilters}
       comparison={comparison}
       fieldRequest={fieldRequest}
+      filterLead={filterLead}
       filterActions={filterActions}
       summary={summary}
       columnsControl={columnsControl}
@@ -1040,6 +1056,7 @@ export function SearchResultsPanel({
           requestedFields={committed.requestedFields}
           comparison={committed.comparison}
           shortlistId={committed.shortlistId}
+          recruitmentScope={committed.recruitmentScope}
           pageContext={committed.pageContext}
           firstPageQueryOptions={committedOptions}
           isReplacementActive={isReplacementActive}
