@@ -1,4 +1,4 @@
-import { Lock } from "lucide-react";
+import { Lock, Pin } from "lucide-react";
 import {
   compactSelectClasses,
   selectClasses,
@@ -340,7 +340,10 @@ export function DevelopsAsCell({
   /** His development slot trains as the slot the Planner has him in. */
   sameAsSlot: boolean;
   disabled: boolean;
-  /** A null lane returns him to the suggested slot. */
+  /**
+   * A null lane returns him to the suggested slot; any other lane, the
+   * suggested one included, stays his whatever is suggested later.
+   */
   onChoose: (laneId: string | null) => void;
 }) {
   const { development } = player;
@@ -422,6 +425,19 @@ export function DevelopsAsCell({
             <optgroup label="To learn">{learnable.map(slotOption)}</optgroup>
           ) : null}
         </select>
+        {chosen && !development.locked ? (
+          <Tooltip content="Keep this slot when the suggestion changes">
+            <button
+              type="button"
+              aria-label={`Pin ${placement(chosen)}`}
+              disabled={disabled}
+              className="inline-flex size-6 items-center justify-center rounded-sm text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface disabled:hover:bg-transparent"
+              onClick={() => onChoose(chosen.laneId)}
+            >
+              <Pin aria-hidden="true" className="size-3.5" />
+            </button>
+          </Tooltip>
+        ) : null}
         {chosen ? (
           <Scores
             current={chosen.currentScore}
@@ -443,9 +459,11 @@ export function DevelopsAsCell({
               className="underline underline-offset-2 hover:text-on-surface"
               onClick={() => onChoose(null)}
             >
-              {suggested
-                ? `Use suggested ${placement(suggested)}`
-                : "Clear the choice"}
+              {suggested === chosen
+                ? "Unpin"
+                : suggested
+                  ? `Use suggested ${placement(suggested)}`
+                  : "Clear the choice"}
             </button>
           </span>
         </Detail>

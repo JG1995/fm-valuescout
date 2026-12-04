@@ -761,4 +761,44 @@ describe("Training workspace", () => {
       ]),
     );
   });
+
+  it("pins the suggested development slot, so a new suggestion does not move him", async () => {
+    const user = userEvent.setup();
+    const winger = developmentPlan.players.find(
+      (player) => player.playerUid === 77,
+    );
+    const suggestedLaneId = winger?.development?.suggestedLaneId;
+    if (!suggestedLaneId) {
+      throw new Error("Slot Winger needs a suggested slot");
+    }
+    const pinned: FmTraining = {
+      ...developmentPlan,
+      players: developmentPlan.players.map((player) =>
+        player.playerUid === 77 && player.development
+          ? { ...player, development: { ...player.development, locked: true } }
+          : player,
+      ),
+    };
+    const { changes } = renderTraining(developmentPlan, null, pinned);
+
+    const wingerRow = await row("Slot Winger");
+    await user.click(
+      within(wingerRow).getByRole("button", { name: "Pin STC" }),
+    );
+
+    expect(await within(wingerRow).findByText("Your choice")).toBeVisible();
+    expect(
+      within(wingerRow).queryByRole("button", { name: "Pin STC" }),
+    ).toBeNull();
+    await user.click(within(wingerRow).getByRole("button", { name: "Unpin" }));
+    await waitFor(() =>
+      expect(changes).toEqual([
+        {
+          cmd: "set_development_slot",
+          args: { playerUid: 77, laneId: suggestedLaneId },
+        },
+        { cmd: "set_development_slot", args: { playerUid: 77, laneId: null } },
+      ]),
+    );
+  });
 });
