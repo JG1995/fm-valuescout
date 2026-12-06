@@ -7,9 +7,15 @@ description: Prepare, publish, and verify an explicit FM ValueScout release from
 
 ## Overview
 
-Releases are opt-in. Do not prepare a release from an ordinary pull request or feature ledger. Invoke this skill only after the developer explicitly asks for a release.
+Releases are opt-in. Do not prepare a release from an ordinary pull request or feature branch. Invoke this skill only after the developer explicitly asks for a release.
 
 This procedure prepares one release pull request from `main`. Its merged `release-preparation.json` change starts the Release workflow. The workflow waits for the exact `main` Check, creates the tag and GitHub release, packages the Windows installer, verifies the assets, and publishes it. Do not create a tag or GitHub release manually.
+
+## Check the codebase before the bump
+
+1. Have the `miniclaude:architecture-checker` agent check the whole codebase and `.wiki/ARCHITECTURE.md` itself. Update `ARCHITECTURE.md` from its findings, and schedule the refactors they call for in `.wiki/TODO.md` or `.wiki/BACKLOG.md`.
+2. Group the `Mistake:` trailers in the commit messages on `main` since the latest release tag, for example with `git log <tag>..main --format=%B | grep '^Mistake:'`. For each kind of mistake seen three or more times, turn on the linter rule that catches it as an error, or, when the mistake is about how a kind of problem is solved, add the right pattern to the rules in `ARCHITECTURE.md`. Leave the rest to review, which caught them in the first place.
+3. Land any lint or code change from these steps in its own pull request before the release pull request, so the release is cut from a `main` commit whose Check passed.
 
 ## Inspect the unreleased range
 
@@ -31,16 +37,16 @@ State the proposed scope, version, changelog categories, and changed files befor
 
 ## Prepare the release pull request
 
-1. Create `release/v<version>` from synchronized `main` after receiving the Git authority required by `AGENTS.md`.
+1. Create `release/v<version>` from synchronized `main`.
 2. Update the five version owners: `package.json`, `src-tauri/Cargo.toml`, the root `app` entry in `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, and `bridge/FmDataBridge.csproj`. Do not regenerate the lockfile. Confirm that only the root `app` lock entry changes.
 3. Keep `## [Unreleased]`. Add one dated Keep a Changelog section immediately below it. The section must cover the complete range since the latest release tag.
 4. Update `release-preparation.json` with the selected version and intent. Increment its positive `sequence`. This is the explicit automation trigger.
 5. Run `./scripts/dev release-metadata <latest-tag-or-none> <patch|minor|major>` and `./scripts/dev check`.
 6. Run native Windows validation only when the range changes packaging, the bridge, diagnostics, or release automation. For destructive, transformative, reinterpretive, or reassigning SQLite migrations, also run the installed-app upgrade smoke from a closed-app backup.
-7. Independently review the release diff. Stage exact files, inspect the staged diff and stat, run `git diff --cached --check`, and obtain commit approval.
+7. Review the release diff with `/code-review`. Stage exact files, inspect the staged diff and stat, and run `git diff --cached --check`.
 8. Create the release-preparation commit and use `.github/pull_request_template.md` to create the release PR. Use `chore(release): prepare v<version>` for the title. In Notes, state the intended tag and that the Release workflow creates it only after the release PR merges.
 
-The release PR still follows normal push, review, and merge authority. Do not create the Git tag before the exact `main` Check passes.
+Squash-merge the release PR once its CI passes; that merge publishes the release. Do not create the Git tag before the exact `main` Check passes.
 
 ## Publish and verify
 
