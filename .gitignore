@@ -7,7 +7,6 @@ anti-slop/
 .claude/worktrees/
 .repowise/
 .release/
-__pycache__/
 
 # Dependencies (pnpm)
 node_modules/

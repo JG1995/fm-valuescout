@@ -11,6 +11,12 @@ Releases are opt-in. Do not prepare a release from an ordinary pull request or f
 
 This procedure prepares one release pull request from `main`. Its merged `release-preparation.json` change starts the Release workflow. The workflow waits for the exact `main` Check, creates the tag and GitHub release, packages the Windows installer, verifies the assets, and publishes it. Do not create a tag or GitHub release manually.
 
+## Check the codebase before the bump
+
+1. Have the `miniclaude:architecture-checker` agent check the whole codebase and `.wiki/ARCHITECTURE.md` itself. Update `ARCHITECTURE.md` from its findings, and schedule the refactors they call for in `.wiki/TODO.md` or `.wiki/BACKLOG.md`.
+2. Group the `Mistake:` trailers in the commit messages on `main` since the latest release tag, for example with `git log <tag>..main --format=%B | grep '^Mistake:'`. For each kind of mistake seen three or more times, turn on the linter rule that catches it as an error, or, when the mistake is about how a kind of problem is solved, add the right pattern to the rules in `ARCHITECTURE.md`. Leave the rest to review, which caught them in the first place.
+3. Land any lint or code change from these steps in its own pull request before the release pull request, so the release is cut from a `main` commit whose Check passed.
+
 ## Inspect the unreleased range
 
 1. Confirm the worktree is clean and local `main` equals `origin/main`. Do not discard unrelated local changes.
@@ -28,12 +34,6 @@ Choose the smallest SemVer scope that covers the complete range:
 - `major` for a breaking contract. Stop for a maintainer decision.
 
 State the proposed scope, version, changelog categories, and changed files before editing. If compatibility or user visibility is unclear, ask the developer. The initial release uses `minor` and prepares `0.1.0`.
-
-## Check the codebase before the bump
-
-1. Have the `miniclaude:architecture-checker` agent check the whole codebase and `.wiki/ARCHITECTURE.md` itself. Update `ARCHITECTURE.md` from its findings, and schedule the refactors they call for in `.wiki/TODO.md` or `.wiki/BACKLOG.md`.
-2. Group the `Mistake:` trailers in the commit messages on `main` since the latest release tag, for example with `git log <tag>..main --format=%B | grep '^Mistake:'`. For each kind of mistake seen three or more times, turn on the linter rule that catches it as an error, or, when the mistake is about how a kind of problem is solved, add the right pattern to the rules in `ARCHITECTURE.md`. Leave the rest to review, which caught them in the first place.
-3. Land any lint or code change from these steps in its own pull request before the release pull request, so the release is cut from a `main` commit whose Check passed.
 
 ## Prepare the release pull request
 

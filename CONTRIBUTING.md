@@ -30,7 +30,7 @@ Then use `./scripts/dev smoke` for the Playwright product suite.
 
 [CLAUDE.md](CLAUDE.md) owns standing repository rules. The globally installed miniclaude Claude Code plugin supplies the spec skill and the architecture and spec checker agents those rules call for. Repository-owned agent resources are:
 
-- `.claude/settings.json`, which links the wiki into new worktrees, keeps `.env` files unreadable, and turns off commit and PR attribution;
+- `.claude/settings.json`, which links the wiki into new worktrees, denies the Read tool access to the root `.env` files, and turns off commit and PR attribution;
 - `.claude/skills/create-release/SKILL.md`, which owns release preparation and verification; and
 - `.claude/skills/ui-inspection/SKILL.md`, which owns populated Chromium captures for UI work.
 
@@ -51,7 +51,7 @@ Every commit and pull-request title follows [Conventional Commits 1.0.0](https:/
 - use `type(scope): imperative description`;
 - keep the subject under 72 characters with no trailing period;
 - keep one coherent, revertible outcome per commit; and
-- do not amend, rebase, force-push, or otherwise rewrite pushed history.
+- do not amend, rebase, force-push, or otherwise rewrite history.
 
 Stage exact paths or hunks. Never use `git add .` or `git commit -a`. Inspect the complete staged diff and run `git diff --cached --check` before committing.
 
