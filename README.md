@@ -119,7 +119,7 @@ Bridge development requires the .NET 6 SDK; attaching it to FM still requires a 
 
 ## Maintainers and contributors
 
-The repository-local [`create-release` skill](.claude/skills/create-release/SKILL.md) owns explicit release preparation and the boundary between a local Windows validation artifact and automated publication. Repository development commands and tests are documented in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). The maintainer's architecture and design wiki is kept locally and is not part of the repository.
+The repository-local [`create-release` skill](.claude/skills/create-release/SKILL.md) owns explicit release preparation and the boundary between a local Windows validation artifact and automated publication. Repository development commands and tests are documented in [CONTRIBUTING.md](CONTRIBUTING.md) and [CLAUDE.md](CLAUDE.md). The maintainer's architecture and design wiki is kept locally and is not part of the repository.
 
 ## License
 

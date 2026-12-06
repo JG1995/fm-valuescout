@@ -166,7 +166,7 @@ A green inspection or smoke run does not prove:
 - the FM bridge or a live Football Manager process;
 - platform-specific rendering.
 
-Use the validation contract in `AGENTS.md` and the boundaries in `.wiki/ARCHITECTURE.md` for those concerns.
+Use the validation contract in `CLAUDE.md` and the boundaries in `.wiki/ARCHITECTURE.md` for those concerns.
 
 ## Boundaries and cleanup
 
