@@ -17,9 +17,9 @@
 //! record of another version fails the read as an unsupported build.
 //!
 //! The filter's length is not known, so the member block is found by its tag inside a
-//! bounded window that must hold no other list's filter. Everything after the tag is walked by its stored lengths, and the record
-//! must end on its end marker, so a byte out of place fails the read instead of shifting
-//! what later records read.
+//! bounded window that must hold no other list's filter. Everything after the tag is walked
+//! by its stored lengths, and the record must end on its end marker, so a byte out of place
+//! fails the read instead of shifting what later records read.
 //!
 //! A player filter is followed by player members and a non-player filter by staff members,
 //! each under its own tag. Lists of other kinds, such as the scouting lists, are walked and

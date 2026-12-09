@@ -202,7 +202,7 @@ internal sealed partial class GameActionDispatcher : ISquadMoveDispatcher, IStaf
     }
 
     // Harmony postfix on the subsystem's ProcessReplies, which FM's player loop runs on the game's
-    // main thread every frame; FM27 27.2 replaced the subsystem's Tick with it. Work runs one
+    // main thread; FM27 27.2 replaced the subsystem's Tick with it. Work runs one
     // item at a time; an item's steps may wait across ticks.
     private static void RunQueuedWork(object __instance)
     {
