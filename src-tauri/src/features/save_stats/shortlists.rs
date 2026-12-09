@@ -10,10 +10,14 @@
 //! may add named ones. The kinds are not grouped: a named staff shortlist can come before
 //! the player shortlists.
 //!
-//! A list record is a fixed header holding the list's kind, a length-prefixed name, a
-//! filter, the members, and the list's settings and view. The filter's length is not known,
-//! so the member block is found by its tag inside a bounded window that must hold no other
-//! list's filter. Everything after the tag is walked by its stored lengths, and the record
+//! A list record is a fixed header holding the record's version and the list's kind, a
+//! length-prefixed name, a filter, the members, and the list's settings and view. Earlier
+//! builds write version 6. Build `27.2.0+2531741` writes version 7, which holds two more
+//! bytes after the end marker, as one career saved before and after that update showed. A
+//! record of another version fails the read as an unsupported build.
+//!
+//! The filter's length is not known, so the member block is found by its tag inside a
+//! bounded window that must hold no other list's filter. Everything after the tag is walked by its stored lengths, and the record
 //! must end on its end marker, so a byte out of place fails the read instead of shifting
 //! what later records read.
 //!
@@ -66,6 +70,16 @@ const MAX_VIEW_COLUMNS: u32 = 4_096;
 const VIEW_COLUMN_BYTES: usize = 4;
 const AFTER_VIEW_BYTES: usize = 4;
 const RECORD_END: u16 = 30;
+
+/// How many bytes a list record of `version` holds after its end marker; `None` for a
+/// version this reader does not know.
+fn bytes_after_record_end(version: u8) -> Option<usize> {
+    match version {
+        6 => Some(0),
+        7 => Some(2),
+        _ => None,
+    }
+}
 
 /// The lists of a `scout_man` section that the app reads.
 #[derive(Debug, PartialEq, Eq)]
@@ -169,6 +183,8 @@ struct ListRecord<'a> {
 /// The list record that starts at `start`. `None` means its filter selects neither players
 /// nor staff, so its members cannot be found.
 fn read_record(section: &[u8], start: usize) -> Result<Option<ListRecord<'_>>, SaveStatsError> {
+    let version = *section.get(start).ok_or(SaveStatsError::Corrupt)?;
+    let after_end = bytes_after_record_end(version).ok_or(SaveStatsError::UnsupportedBuild)?;
     let kind = read_u32(section, start + KIND_OFFSET)?;
     let name_length = read_u32(section, start + NAME_LENGTH_OFFSET)?;
     if name_length > MAX_NAME_BYTES {
@@ -247,11 +263,15 @@ fn read_record(section: &[u8], start: usize) -> Result<Option<ListRecord<'_>>, S
     if read_u16(section, end_at)? != RECORD_END {
         return Err(SaveStatsError::Corrupt);
     }
+    let end = end_at + 2 + after_end;
+    if end > section.len() {
+        return Err(SaveStatsError::Corrupt);
+    }
     Ok(Some(ListRecord {
         kind,
         name,
         member_keys,
-        end: end_at + 2,
+        end,
     }))
 }
 
@@ -412,6 +432,52 @@ mod tests {
             .map(|person| person.unique_id)
             .collect();
         assert_eq!((unique_ids, staff_shortlist.unread), (vec![9_001], 0));
+    }
+
+    #[test]
+    fn records_of_either_known_version_give_the_same_lists() {
+        for version in [6, 7] {
+            let mut scouting_list = ExampleList::shortlist("", &[21]);
+            scouting_list.kind = 6;
+            let mut lists = [
+                ExampleList::staff_shortlist("Senior Staff", &[501]),
+                ExampleList::shortlist("Targets", &[11]),
+                scouting_list,
+                ExampleList::shortlist("", &[21]),
+                ExampleList::staff_shortlist("", &[502]),
+            ];
+            for list in &mut lists {
+                list.version = version;
+            }
+
+            let read = read_lists(&scout_section(&lists, SCHEMA), &records()).expect("lists");
+
+            assert_eq!(
+                read.player_shortlists,
+                [shortlist("Targets", &[1_500]), shortlist("", &[2_500])],
+                "version {version}"
+            );
+            let staff: Vec<u32> = read.staff.iter().map(|person| person.key).collect();
+            assert_eq!(staff, [501, 502], "version {version}");
+        }
+    }
+
+    #[test]
+    fn a_record_of_an_unknown_version_is_an_unsupported_build() {
+        for (first, second) in [(8, 6), (7, 5)] {
+            let mut lists = [
+                ExampleList::shortlist("Targets", &[11]),
+                ExampleList::shortlist("Later", &[21]),
+            ];
+            lists[0].version = first;
+            lists[1].version = second;
+
+            assert_eq!(
+                read_lists(&scout_section(&lists, SCHEMA), &records()),
+                Err(SaveStatsError::UnsupportedBuild),
+                "versions {first} and {second}"
+            );
+        }
     }
 
     #[test]
