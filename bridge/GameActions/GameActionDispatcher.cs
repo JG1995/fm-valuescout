@@ -95,7 +95,7 @@ internal sealed partial class GameActionDispatcher : ISquadMoveDispatcher, IStaf
             harmony.Patch(types.OpenChannel, prefix: capture);
             harmony.Patch(types.SendEvent, prefix: capture);
             harmony.Patch(
-                types.Tick,
+                types.ProcessReplies,
                 postfix: new HarmonyMethod(typeof(GameActionDispatcher).GetMethod(
                     nameof(RunQueuedWork),
                     BindingFlags.Static | BindingFlags.NonPublic)));
@@ -201,7 +201,8 @@ internal sealed partial class GameActionDispatcher : ISquadMoveDispatcher, IStaf
         }
     }
 
-    // Harmony postfix on the subsystem's Tick, which runs on the game's main thread. Work runs one
+    // Harmony postfix on the subsystem's ProcessReplies, which FM's player loop runs on the game's
+    // main thread every frame; FM27 27.2 replaced the subsystem's Tick with it. Work runs one
     // item at a time; an item's steps may wait across ticks.
     private static void RunQueuedWork(object __instance)
     {
@@ -442,7 +443,7 @@ internal sealed partial class GameActionDispatcher : ISquadMoveDispatcher, IStaf
 
         public MethodInfo SendEvent { get; private set; } = null!;
 
-        public MethodInfo Tick { get; private set; } = null!;
+        public MethodInfo ProcessReplies { get; private set; } = null!;
 
         public static FmTypes Resolve()
         {
@@ -467,9 +468,9 @@ internal sealed partial class GameActionDispatcher : ISquadMoveDispatcher, IStaf
                 SendEvent = Member(
                     subsystem.GetMethod("SendEvent", new[] { typeof(uint), reference, typedValue }),
                     "SendEvent"),
-                Tick = Member(
-                    subsystem.GetMethod("Tick", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null),
-                    "Tick"),
+                ProcessReplies = Member(
+                    subsystem.GetMethod("ProcessReplies", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null),
+                    "ProcessReplies"),
                 _pair = pair,
                 _pairId = Member(pair.GetField("m_id"), "Pair.m_id"),
                 _pairValue = Member(pair.GetField("m_value"), "Pair.m_value"),
