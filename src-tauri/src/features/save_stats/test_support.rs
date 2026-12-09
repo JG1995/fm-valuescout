@@ -670,6 +670,8 @@ fn season_stats_sections(
 /// game's default list of its kind.
 #[derive(Debug, Clone)]
 pub(super) struct ExampleList {
+    /// 6 before FM27 `27.2.0+2531741`, 7 from it.
+    pub version: u8,
     pub kind: u32,
     pub filter_tag: [u8; 4],
     pub name: &'static str,
@@ -680,6 +682,7 @@ pub(super) struct ExampleList {
 impl ExampleList {
     pub(super) fn shortlist(name: &'static str, player_keys: &[u32]) -> Self {
         Self {
+            version: 6,
             kind: 0,
             filter_tag: *b"frlp",
             name,
@@ -694,6 +697,7 @@ impl ExampleList {
 
     pub(super) fn staff_shortlist(name: &'static str, staff_keys: &[u32]) -> Self {
         Self {
+            version: 6,
             kind: 8,
             filter_tag: *b"flpn",
             name,
@@ -702,9 +706,10 @@ impl ExampleList {
     }
 
     fn to_bytes(&self) -> Vec<u8> {
-        // Owner, two flag bytes, kind, 14 unused bytes, an unset id, a flag, an unset date.
-        let mut record = 38_573_830_u32.to_le_bytes().to_vec();
-        record.extend_from_slice(&[0, 1]);
+        // Version, owner, a flag, kind, 14 unused bytes, an unset id, a flag, an unset date.
+        let mut record = vec![self.version];
+        record.extend_from_slice(&150_672_u32.to_le_bytes());
+        record.push(1);
         record.extend_from_slice(&self.kind.to_le_bytes());
         record.extend_from_slice(&[0; 14]);
         record.extend_from_slice(&[0xFF; 4]);
@@ -735,6 +740,10 @@ impl ExampleList {
         record.extend_from_slice(&[1, 0, 0, 0, 2, 0, 0, 0]);
         record.extend_from_slice(&[0; 4]);
         record.extend_from_slice(&30_u16.to_le_bytes());
+        if self.version == 7 {
+            // What every version 7 record of a 27.2.0 save held after its end marker.
+            record.extend_from_slice(&[0xFF, 0]);
+        }
         record
     }
 }
