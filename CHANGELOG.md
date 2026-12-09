@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-09
+
+### Fixed
+
+- **Load Data after FM's 27.2 update.** Since FM27 updated to 27.2, Load Data said the save's player and staff shortlists failed a data check and that the plugin could not read staff limits, and every change the app makes through FM (squad moves, staff changes, training, shortlists) was unavailable. The app now reads shortlists from 27.2 saves, and the plugin runs these changes from the game's new update loop. Use **Update plugin** in Settings and restart FM, then run Load Data. The new plugin was not run in FM before this release, so check that Load Data reads the staff limits.
+
 ## [0.44.0] - 2026-12-04
 
 ### Added
