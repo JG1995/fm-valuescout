@@ -9,7 +9,7 @@ use crate::features::managed_club::service::{
     managed_club_loaned_out_player_sql, managed_club_owned_player_sql, managed_club_player_sql,
 };
 use crate::features::planner::development::{development_slots, load_settings};
-use crate::features::planner::fit::tactic_adjusted_score;
+use crate::features::planner::fit::PositionRule;
 use crate::features::planner::optimizer::{allocate_lanes, OptimizerCandidate};
 use crate::features::planner::tactic::{read_tactic, TacticLane};
 use crate::features::player_metrics::compact::{
@@ -220,17 +220,13 @@ pub(crate) fn get_prospects(conn: &Connection, save_id: i64) -> Result<Option<Pr
         for (lane_index, lane) in tactic.lanes.iter().enumerate() {
             // Per lane: IP current, IP potential, OOP current, OOP potential.
             let column = 5 + lane_index * 4;
-            let score = |ip: usize, oop: usize| -> Result<Option<u8>, String> {
-                Ok(tactic_adjusted_score(
-                    row.get(ip).map_err(read)?,
-                    row.get(oop).map_err(read)?,
-                    lane.ip_weight,
-                    &foot,
-                    &positions,
-                    lane,
-                ))
-            };
-            lane_scores.push(score(column, column + 2)?.zip(score(column + 1, column + 3)?));
+            let score = |offset: usize| row.get::<_, Option<u8>>(column + offset).map_err(read);
+            lane_scores.push(PositionRule::Familiarity.lane_outlook(
+                [score(0)?, score(2)?, score(1)?, score(3)?],
+                &foot,
+                &positions,
+                lane,
+            ));
         }
         young.push(YoungPlayer {
             uid: row.get(0).map_err(read)?,

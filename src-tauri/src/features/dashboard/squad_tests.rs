@@ -308,3 +308,32 @@ fn the_youth_xi_gives_each_slot_a_distinct_young_player_by_potential() {
     assert!(placed[2].1.ends_with("centre_back"));
     assert_eq!(placed.len(), 3);
 }
+
+#[test]
+fn a_young_player_without_a_potential_score_takes_his_score_now_in_the_youth_xi() {
+    let fixture = open_with_players(&[player(1, "Settled Keeper", HOME_CLUB, "GK")]);
+    // Past the development age limit, so he has no development slot to fall back on.
+    fixture
+        .conn
+        .execute(
+            "UPDATE saves SET development_max_age = 18 WHERE id = ?1",
+            [fixture.save_id],
+        )
+        .expect("lower the development age limit");
+    fixture.set_player_column(1, "age", 20);
+    fixture.set_slot_score(1, "goalkeeper", 60);
+
+    let prospects = get_prospects(&fixture.conn, fixture.save_id)
+        .expect("read prospects")
+        .expect("prospects for a managed club");
+
+    // A slot without a potential score promises no growth, as the Planner and Future
+    // signings score it.
+    let keeper = prospects
+        .youth_xi
+        .iter()
+        .find(|slot| slot.lane.lane_id == "goalkeeper")
+        .and_then(|slot| slot.player.as_ref())
+        .map(|player| (player.uid, player.current_score, player.potential_score));
+    assert_eq!(keeper, Some((1, 60, 60)));
+}
