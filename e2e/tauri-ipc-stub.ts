@@ -1058,27 +1058,6 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           futureMaxAge: future ? 23 : null,
         };
       };
-      const dashboardExpiringContracts = {
-        windowMonths: 12,
-        total: 7,
-        players: [
-          [301, "Jules Koundé", 27, 158, 52000000, 210000, "2026-12-31", 153],
-          [401, "Héctor Fort", 19, 121, 8500000, 14000, "2027-01-31", 184],
-          [304, "Alejandro Balde", 22, 149, 41000000, 95000, "2027-06-30", 334],
-          [408, "Ferran Torres", 26, 151, 27000000, 180000, "2027-06-30", 334],
-          [409, "Ansu Fati", 23, 144, null, 230000, "2027-06-30", 334],
-          [410, "Wojciech Szczęsny", 36, 139, 750000, null, "2027-06-30", 334],
-        ].map((player) => ({
-          uid: player[0],
-          name: player[1],
-          age: player[2],
-          ca: player[3],
-          marketValueGbp: player[4],
-          weeklyWageGbp: player[5],
-          expiryDate: player[6],
-          daysRemaining: player[7],
-        })),
-      };
       // [uid, name, age, slot index, current score, potential score].
       const dashboardYoungPlayers = [
         [308, "Lamine Yamal", 18, 8, 93, 97],
@@ -2413,10 +2392,6 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
 
           if (cmd === "get_dashboard_signings") {
             return managedClub ? dashboardSigningsFor(args) : null;
-          }
-
-          if (cmd === "get_dashboard_expiring_contracts") {
-            return managedClub ? dashboardExpiringContracts : null;
           }
 
           if (cmd === "get_dashboard_prospects") {

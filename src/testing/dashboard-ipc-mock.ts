@@ -1,5 +1,4 @@
 import type {
-  DashboardExpiringContracts,
   DashboardFmShortlist,
   DashboardProspects,
   DashboardSignings,
@@ -10,11 +9,6 @@ type SigningsResolver = (
   request: DashboardSigningsRequest,
 ) => DashboardSignings | null;
 
-const NO_CONTRACTS: DashboardExpiringContracts = {
-  windowMonths: 12,
-  total: 0,
-  players: [],
-};
 const NO_PROSPECTS: DashboardProspects = {
   players: [],
   youthXi: [],
@@ -24,7 +18,6 @@ const NO_PROSPECTS: DashboardProspects = {
 let signingsResolver: SigningsResolver = () => null;
 let signingsRequests: DashboardSigningsRequest[] = [];
 let signingsError: string | null = null;
-let expiringContracts: DashboardExpiringContracts | null = NO_CONTRACTS;
 let prospects: DashboardProspects | null = NO_PROSPECTS;
 let fmShortlist: DashboardFmShortlist | Error = new Error(
   "no FM shortlist set",
@@ -37,7 +30,6 @@ export function resetDashboardIpcMock() {
   signingsError = null;
   fmShortlist = new Error("no FM shortlist set");
   fmShortlistRequests = [];
-  expiringContracts = NO_CONTRACTS;
   prospects = NO_PROSPECTS;
 }
 
@@ -52,12 +44,6 @@ export function setDashboardSigningsIpcMockError(message: string | null) {
 
 export function getDashboardSigningsIpcRequests() {
   return signingsRequests;
-}
-
-export function setDashboardExpiringContractsIpcMock(
-  contracts: DashboardExpiringContracts | null,
-) {
-  expiringContracts = contracts;
 }
 
 export function setDashboardProspectsIpcMock(next: DashboardProspects | null) {
@@ -105,10 +91,6 @@ export function resolveDashboardFmShortlistIpcMock(args: unknown) {
     throw fmShortlist;
   }
   return fmShortlist;
-}
-
-export function resolveDashboardExpiringContractsIpcMock() {
-  return expiringContracts;
 }
 
 export function resolveDashboardProspectsIpcMock() {

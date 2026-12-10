@@ -10,7 +10,6 @@ import { RecruitmentScopeControl } from "@/app/components/recruitment-scope-cont
 import { EmptyState } from "@/components/ui/empty-state/empty-state";
 import { Panel } from "@/components/ui/panel/panel";
 import {
-  dashboardExpiringContractsQueryOptions,
   dashboardFirstSigningsQueryOptions,
   dashboardProspectsQueryOptions,
   signingsMode,
@@ -21,7 +20,6 @@ import {
   DashboardSetupNotes,
 } from "@/features/dashboard/components/dashboard-setup-notes";
 import { DevelopmentProspectsPanel } from "@/features/dashboard/components/development-prospects-panel";
-import { ExpiringContractsPanel } from "@/features/dashboard/components/expiring-contracts-panel";
 import { SigningsWorkspace } from "@/features/dashboard/components/signings-workspace";
 import type {
   DashboardContext,
@@ -103,7 +101,6 @@ export const Route = createFileRoute("/")({
       }),
     );
     warmQuery(queryClient, dashboardProspectsQueryOptions(context));
-    warmQuery(queryClient, dashboardExpiringContractsQueryOptions(context));
   },
   component: DashboardPage,
 });
@@ -342,10 +339,6 @@ function DashboardPage() {
           }
         />
         <DevelopmentProspectsPanel
-          context={context}
-          graphics={dashboardGraphics}
-        />
-        <ExpiringContractsPanel
           context={context}
           graphics={dashboardGraphics}
         />

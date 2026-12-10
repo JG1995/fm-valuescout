@@ -1,5 +1,5 @@
 //! Read models for the dashboard: what the managed club's current snapshot says about its
-//! starting XI, transfer targets, contracts, and prospects.
+//! starting XI, transfer targets, and prospects.
 
 use rusqlite::{Connection, OptionalExtension};
 

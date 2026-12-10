@@ -16,9 +16,7 @@ use super::signings::{
     self, IncumbentSource, LineupPlayer, LineupSlot, OtherLane, Outlook, Recommendation,
     ScoreBasis, ScoreMode, ScoredSignings, Signings, SigningsRequest,
 };
-use super::squad::{
-    self, ExpiringContract, ExpiringContracts, Prospect, Prospects, YouthXiPlayer, YouthXiSlot,
-};
+use super::squad::{self, Prospect, Prospects, YouthXiPlayer, YouthXiSlot};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -382,68 +380,6 @@ pub async fn send_dashboard_signings_to_fm(
             },
         )
         .map(Into::into)
-    })
-    .await
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExpiringContractDto {
-    pub uid: i64,
-    pub name: String,
-    pub age: Option<i64>,
-    pub ca: i64,
-    pub market_value_gbp: Option<i64>,
-    pub weekly_wage_gbp: Option<i64>,
-    pub expiry_date: String,
-    pub days_remaining: Option<i64>,
-    pub loaned_out: bool,
-}
-
-impl From<ExpiringContract> for ExpiringContractDto {
-    fn from(value: ExpiringContract) -> Self {
-        Self {
-            uid: value.uid,
-            name: value.name,
-            age: value.age,
-            ca: value.ca,
-            market_value_gbp: value.market_value_gbp,
-            weekly_wage_gbp: value.weekly_wage_gbp,
-            expiry_date: value.expiry_date,
-            days_remaining: value.days_remaining,
-            loaned_out: value.loaned_out,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExpiringContractsDto {
-    pub window_months: Option<u32>,
-    pub total: usize,
-    pub players: Vec<ExpiringContractDto>,
-}
-
-impl From<ExpiringContracts> for ExpiringContractsDto {
-    fn from(value: ExpiringContracts) -> Self {
-        Self {
-            window_months: value.window_months,
-            total: value.total,
-            players: value.players.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-/// The managed club's contracts that end soonest, or `null` without a current snapshot or a
-/// managed club.
-#[tauri::command]
-pub async fn get_dashboard_expiring_contracts(
-    db: State<'_, Db>,
-) -> Result<Option<ExpiringContractsDto>, String> {
-    let db = db.inner().clone();
-    blocking::run(move || {
-        let conn = db.read()?;
-        Ok(squad::get_expiring_contracts(&conn, active_save_id(&conn)?)?.map(Into::into))
     })
     .await
 }

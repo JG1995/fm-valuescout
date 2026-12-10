@@ -19,7 +19,6 @@ import { useMoneyballPreferences } from "@/stores/use-moneyball-preferences";
 import {
   getDashboardFmShortlistIpcRequests,
   getDashboardSigningsIpcRequests,
-  setDashboardExpiringContractsIpcMock,
   setDashboardFmShortlistIpcMock,
   setDashboardProspectsIpcMock,
   setDashboardSigningsIpcMock,
@@ -336,7 +335,6 @@ describe("Dashboard", () => {
       },
     ]);
     expect(requestCount("get_dashboard_prospects")).toBe(1);
-    expect(requestCount("get_dashboard_expiring_contracts")).toBe(1);
     expect(requestCount("list_managed_club_options")).toBe(0);
 
     renderRouter();
@@ -363,7 +361,6 @@ describe("Dashboard", () => {
     const { router, renderRouter } = dashboardRouter("/", [
       "get_dashboard_signings",
       "get_dashboard_prospects",
-      "get_dashboard_expiring_contracts",
     ]);
 
     await router.load();
@@ -373,7 +370,6 @@ describe("Dashboard", () => {
       "Loading recommended signings…",
       "Loading starting XI…",
       "Loading development prospects…",
-      "Loading expiring contracts…",
     ]) {
       expect(
         screen.getByText(label).closest('[role="status"]'),
@@ -926,23 +922,6 @@ describe("Dashboard", () => {
     const user = userEvent.setup();
     await seedManagedClub();
     setDashboardSigningsIpcMockError("database is locked");
-    setDashboardExpiringContractsIpcMock({
-      windowMonths: 12,
-      total: 3,
-      players: [
-        {
-          uid: 2,
-          name: "Home Left Back",
-          age: 29,
-          ca: 132,
-          marketValueGbp: 900_000,
-          weeklyWageGbp: null,
-          expiryDate: "2027-06-30",
-          daysRemaining: 320,
-          loanedOut: true,
-        },
-      ],
-    });
     setDashboardProspectsIpcMock({
       players: [
         {
@@ -968,18 +947,8 @@ describe("Dashboard", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("database is locked")).toBeInTheDocument();
 
-    const contracts = within(
-      await screen.findByRole("table", {
-        name: "Your players by contract end date, soonest first",
-      }),
-    ).getByRole("row", { name: /Home Left Back/ });
-    expect(contracts).toHaveTextContent("30 Jun 2027");
-    expect(contracts).toHaveTextContent("in 10 months");
-    expect(contracts).toHaveTextContent("£900k · On loan");
-    expect(contracts).toHaveClass("bg-info/10");
-    expect(screen.getByText("2 more end later in this period.")).toBeVisible();
     const prospect = within(
-      screen.getByRole("list", {
+      await screen.findByRole("list", {
         name: "Development prospects, highest potential first",
       }),
     ).getByRole("listitem");

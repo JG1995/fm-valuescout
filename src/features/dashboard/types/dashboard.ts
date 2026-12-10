@@ -169,27 +169,6 @@ export type DashboardSigningsRequest = {
   future: boolean;
 };
 
-export type DashboardExpiringContract = {
-  uid: number;
-  name: string;
-  age: number | null;
-  ca: number;
-  marketValueGbp: number | null;
-  weeklyWageGbp: number | null;
-  /** The contract's last day as `YYYY-MM-DD`. */
-  expiryDate: string;
-  daysRemaining: number | null;
-  /** The club has loaned the player out. */
-  loanedOut: boolean;
-};
-
-export type DashboardExpiringContracts = {
-  /** Months after the in-game date the list covers; null without that date. */
-  windowMonths: number | null;
-  total: number;
-  players: DashboardExpiringContract[];
-};
-
 type DashboardYoungPlayer = {
   uid: number;
   name: string;

@@ -95,19 +95,6 @@ export function formatShortDate(value: string): string {
   }).format(date);
 }
 
-/**
- * Time left from a count of days: `in 12 days`, then whole months once two
- * have passed (`in 10 months`). Months round down, so the label never
- * overstates the time.
- */
-export function formatDaysRemaining(days: number): string {
-  if (days < 0) return "expired";
-  if (days === 0) return "today";
-  if (days === 1) return "in 1 day";
-  if (days < 61) return `in ${days} days`;
-  return `in ${Math.floor(days / 30.44)} months`;
-}
-
 /** Integer counts with thousands separators: `1,247`. */
 export function formatCount(value: number): string {
   return value.toLocaleString("en-GB");
