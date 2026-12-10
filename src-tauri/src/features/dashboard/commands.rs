@@ -200,7 +200,8 @@ impl From<Signings> for DashboardSigningsDto {
 }
 
 /// The active save's scored signings, kept as app state for the newest data generation: one
-/// entry for each score mode, candidate source, and season-stats choice last asked for. Every
+/// entry for each score mode, candidate source, season-stats, and recruitment-scope choice last
+/// asked for. Every
 /// write advances the generation, so a tactic, Planner, shortlist, or data change scores
 /// again.
 #[derive(Clone)]
@@ -215,11 +216,13 @@ impl Default for SigningsCache {
 /// The active save's starting XI and recommended signings in a score mode (`general` or
 /// `moneyball`), or `null` without a current snapshot or a managed club.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri deserializes this flat request payload.
 pub async fn get_dashboard_signings(
     mode: String,
     shortlist_id: Option<i64>,
     lane_id: Option<String>,
     season_stats: bool,
+    recruitment_scope: bool,
     db: State<'_, Db>,
     groups: State<'_, ComparisonGroupsCache>,
     cache: State<'_, SigningsCache>,
@@ -228,7 +231,13 @@ pub async fn get_dashboard_signings(
     let groups = groups.inner().clone();
     let cache = cache.inner().clone();
     blocking::run(move || {
-        let request = signings_request(&mode, shortlist_id, lane_id.as_deref(), season_stats)?;
+        let request = signings_request(
+            &mode,
+            shortlist_id,
+            lane_id.as_deref(),
+            season_stats,
+            recruitment_scope,
+        )?;
         read_dashboard_signings(&db, &groups, &cache, request)
     })
     .await
@@ -252,6 +261,7 @@ fn signings_request<'a>(
     shortlist_id: Option<i64>,
     lane_id: Option<&'a str>,
     season_stats: bool,
+    recruitment_scope: bool,
 ) -> Result<SigningsRequest<'a>, String> {
     let mode = ScoreMode::parse(mode)?;
     Ok(SigningsRequest {
@@ -260,6 +270,7 @@ fn signings_request<'a>(
         lane_id,
         // Moneyball mode applies season stats whatever the request says.
         season_stats: season_stats || mode == ScoreMode::Moneyball,
+        recruitment_scope,
     })
 }
 
@@ -273,8 +284,8 @@ fn scored_signings(
     request: SigningsRequest<'_>,
 ) -> Result<Arc<Option<ScoredSignings>>, String> {
     let key = format!(
-        "{:?}|{:?}|{}",
-        request.mode, request.shortlist_id, request.season_stats
+        "{:?}|{:?}|{}|{}",
+        request.mode, request.shortlist_id, request.season_stats, request.recruitment_scope
     );
     cache.0.get_or_compute(&key, db.generation(), || {
         let conn = db.read()?;
@@ -315,11 +326,13 @@ const SHORTLIST_WAIT: DumpWaitConfig = DumpWaitConfig {
 /// Creates a player shortlist in FM holding every recommended signing of the request: the
 /// whole ranking, not only the top of it that `get_dashboard_signings` returns.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri deserializes this flat request payload.
 pub async fn send_dashboard_signings_to_fm(
     mode: String,
     shortlist_id: Option<i64>,
     lane_id: Option<String>,
     season_stats: bool,
+    recruitment_scope: bool,
     db: State<'_, Db>,
     groups: State<'_, ComparisonGroupsCache>,
     cache: State<'_, SigningsCache>,
@@ -330,7 +343,13 @@ pub async fn send_dashboard_signings_to_fm(
     blocking::run(move || {
         // The gate keeps Load Data and save switches out until FM has answered.
         let _guard = boost_gate::acquire_boost_gate()?;
-        let request = signings_request(&mode, shortlist_id, lane_id.as_deref(), season_stats)?;
+        let request = signings_request(
+            &mode,
+            shortlist_id,
+            lane_id.as_deref(),
+            season_stats,
+            recruitment_scope,
+        )?;
         let scored = scored_signings(&db, &groups, &cache, request)?;
         let recommended = (*scored)
             .as_ref()
@@ -555,7 +574,7 @@ mod tests {
                 db,
                 &ComparisonGroupsCache::default(),
                 &SigningsCache::default(),
-                signings_request("general", None, None, true)?,
+                signings_request("general", None, None, true, true)?,
             )
         })
         .expect("signings on a reader")
@@ -564,7 +583,7 @@ mod tests {
         assert!(signings.tactic_is_default);
         assert_eq!(signings.slots.len(), 11);
         assert_eq!(
-            signings_request("potential", None, None, true).map(|_| ()),
+            signings_request("potential", None, None, true, true).map(|_| ()),
             Err("unknown dashboard score mode: potential".to_string())
         );
     }
@@ -585,7 +604,7 @@ mod tests {
                 &db,
                 &groups,
                 &cache,
-                signings_request("general", None, lane_id, false)?,
+                signings_request("general", None, lane_id, false, true)?,
             )
         };
         let scored = read(None).expect("signings").expect("a managed club");
@@ -605,6 +624,15 @@ mod tests {
             read(Some("no-such-slot")).map(|_| ()),
             Err("unknown tactic lane: no-such-slot".to_string())
         );
+        // Without the recruitment scope the candidates differ, so they are scored again.
+        assert!(read_dashboard_signings(
+            &db,
+            &groups,
+            &cache,
+            signings_request("general", None, None, false, false).expect("request"),
+        )
+        .expect("scored without the scope")
+        .is_none());
 
         db.0.lock()
             .expect("lock writer")

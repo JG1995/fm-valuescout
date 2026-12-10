@@ -15,6 +15,7 @@ const GENERAL: SigningsRequest<'static> = SigningsRequest {
     shortlist_id: None,
     lane_id: None,
     season_stats: true,
+    recruitment_scope: true,
 };
 const MONEYBALL: SigningsRequest<'static> = SigningsRequest {
     mode: ScoreMode::Moneyball,
@@ -987,6 +988,16 @@ fn the_recruitment_scope_holds_back_signings_outside_it_but_never_the_clubs_own_
             ..GENERAL
         },
     ] {
+        // Turned off, the scope holds nobody back.
+        let unscoped = signings(
+            &fixture,
+            SigningsRequest {
+                recruitment_scope: false,
+                ..request
+            },
+        );
+        assert_eq!(uids(&unscoped.recommendations), [10, 11]);
+
         let signings = signings(&fixture, request);
 
         // Only the right-footed target is a candidate, for whichever slot he improves most,

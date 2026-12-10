@@ -29,6 +29,7 @@ import {
   getLastManagedClubSaveArgs,
   setManagedClubIpcMock,
   setPlannerAvailableClubs,
+  setRecruitmentScopeIpcMock,
 } from "@/testing/planner-ipc-mock";
 import { renderWithProviders } from "@/testing/render-with-providers";
 import {
@@ -312,8 +313,9 @@ describe("Dashboard", () => {
   it("starts every panel read from the loader with the panels' own request", async () => {
     useMoneyballPreferences.setState({ defaultAnalysisView: "moneyball" });
     await seedManagedClub();
-    const { router, requestCount, renderRouter } =
-      dashboardRouter("/?stats=false");
+    const { router, requestCount, renderRouter } = dashboardRouter(
+      "/?stats=false&scopeOff=true",
+    );
 
     await router.load();
     expect(getDashboardSigningsIpcRequests()).toEqual([
@@ -322,6 +324,7 @@ describe("Dashboard", () => {
         shortlistId: null,
         laneId: null,
         seasonStats: false,
+        recruitmentScope: false,
       },
     ]);
     expect(requestCount("get_dashboard_prospects")).toBe(1);
@@ -340,6 +343,7 @@ describe("Dashboard", () => {
           shortlistId: null,
           laneId: null,
           seasonStats: false,
+          recruitmentScope: false,
         }),
       ]),
     );
@@ -410,6 +414,7 @@ describe("Dashboard", () => {
         shortlistId: null,
         laneId: null,
         seasonStats: true,
+        recruitmentScope: true,
       });
     }
   });
@@ -429,6 +434,7 @@ describe("Dashboard", () => {
       shortlistId: null,
       laneId: "goalkeeper",
       seasonStats: true,
+      recruitmentScope: true,
     });
 
     await user.click(screen.getByRole("button", { name: "Show all slots" }));
@@ -443,6 +449,7 @@ describe("Dashboard", () => {
       shortlistId: 7,
       laneId: null,
       seasonStats: true,
+      recruitmentScope: true,
     });
     expect(
       screen.getByText(/^1 of 6 would improve your XI/),
@@ -477,6 +484,7 @@ describe("Dashboard", () => {
         shortlistId: null,
         laneId: "goalkeeper",
         seasonStats: true,
+        recruitmentScope: true,
       },
     ]);
 
@@ -634,6 +642,38 @@ describe("Dashboard", () => {
       stats: false,
       mode: "moneyball",
     });
+  });
+
+  it("turns the recruitment scope off for the signings and keeps it in the URL", async () => {
+    const user = userEvent.setup();
+    await seedManagedClub();
+    setRecruitmentScopeIpcMock([
+      { field: "nationality", op: "in", value: ["Sweden"] },
+    ]);
+    setDashboardSigningsIpcMock((request) =>
+      signings(
+        request.recruitmentScope
+          ? [KEEPER_TARGET]
+          : [LEFT_BACK_TARGET, KEEPER_TARGET],
+      ),
+    );
+    const { router } = renderDashboard();
+    await waitFor(() => expect(signingCards()).toHaveLength(1));
+
+    await user.click(
+      await screen.findByRole("button", { name: "Turn off recruitment scope" }),
+    );
+    await waitFor(() => expect(signingCards()).toHaveLength(2));
+    expect(getDashboardSigningsIpcRequests().at(-1)).toMatchObject({
+      recruitmentScope: false,
+    });
+    expect(router.state.location.search).toEqual({ scopeOff: true });
+
+    await user.click(
+      screen.getByRole("button", { name: "Apply recruitment scope" }),
+    );
+    await waitFor(() => expect(signingCards()).toHaveLength(1));
+    expect(router.state.location.search).toEqual({});
   });
 
   it("offers to turn season stats off when too few minutes empty a slot", async () => {

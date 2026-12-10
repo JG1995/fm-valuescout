@@ -71,6 +71,7 @@ export function resolveDashboardSigningsIpcMock(args: unknown) {
     shortlistId: request.shortlistId ?? null,
     laneId: request.laneId ?? null,
     seasonStats: request.seasonStats,
+    recruitmentScope: request.recruitmentScope,
   });
   if (signingsError !== null) {
     throw new Error(signingsError);
@@ -96,6 +97,7 @@ export function resolveDashboardFmShortlistIpcMock(args: unknown) {
     shortlistId: request.shortlistId ?? null,
     laneId: request.laneId ?? null,
     seasonStats: request.seasonStats,
+    recruitmentScope: request.recruitmentScope,
   });
   if (fmShortlist instanceof Error) {
     throw fmShortlist;

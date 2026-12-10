@@ -22,6 +22,7 @@ import {
 } from "@/features/graphics/api/graphics-ipc-mock";
 import { moneyballKeys } from "@/features/moneyball/api/moneyball-keys";
 import { plannerKeys } from "@/features/planner/api/planner-keys";
+import { recruitmentScopeKeys } from "@/features/planner/api/recruitment-scope";
 import { playerKeys } from "@/features/player-profile/api/player-keys";
 import { searchKeys } from "@/features/search/api/search-keys";
 import { useSavedFiltersStore } from "@/features/search/stores/use-saved-filters-store";
@@ -3618,7 +3619,7 @@ describe("search route", () => {
       { field: "nationality", op: "in", value: ["Norway", "Sweden"] },
     ]);
     setSearchPlayersOverride([playerNamed("General Scout", 160)]);
-    const { router } = renderSearchRoute("/search");
+    const { router, queryClient } = renderSearchRoute("/search");
 
     const toolbar = await screen.findByRole("toolbar", {
       name: "Player results toolbar",
@@ -3649,6 +3650,15 @@ describe("search route", () => {
     );
     await waitFor(() =>
       expect(router.state.location.search).not.toHaveProperty("scopeOff"),
+    );
+
+    // Without a scope Search shows nothing for it.
+    setRecruitmentScopeIpcMock([]);
+    await queryClient.invalidateQueries({ queryKey: recruitmentScopeKeys.all });
+    await waitFor(() =>
+      expect(
+        within(toolbar).queryByRole("button", { name: /^Recruitment scope/ }),
+      ).not.toBeInTheDocument(),
     );
   });
 

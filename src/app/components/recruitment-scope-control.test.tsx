@@ -50,7 +50,7 @@ describe("RecruitmentScopeControl", () => {
     ).toBeInTheDocument();
   });
 
-  it("turns the scope off and on in Search, and shows nothing without one", async () => {
+  it("turns the scope off and on, and offers its editor without one", async () => {
     setRecruitmentScopeIpcMock([
       { field: "nationality", op: "in", value: ["Sweden"] },
     ]);
@@ -68,8 +68,11 @@ describe("RecruitmentScopeControl", () => {
     await queryClient.invalidateQueries({
       queryKey: recruitmentScopeKeys.all,
     });
-    await waitFor(() =>
-      expect(screen.queryByRole("button")).not.toBeInTheDocument(),
-    );
+    expect(
+      await screen.findByRole("button", { name: "Recruitment scope" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /recruitment scope$/ }),
+    ).not.toBeInTheDocument();
   });
 });

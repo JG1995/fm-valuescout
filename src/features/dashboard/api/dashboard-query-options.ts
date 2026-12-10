@@ -35,9 +35,10 @@ export function dashboardSigningsQueryOptions(
         shortlistId: request.shortlistId,
         laneId: request.laneId,
         seasonStats: request.seasonStats,
+        recruitmentScope: request.recruitmentScope,
       }),
     staleTime,
-    // A mode, shortlist, slot, or season-stats change keeps the current rows until the
+    // A mode, shortlist, slot, season-stats, or scope change keeps the current rows until the
     // replacement arrives. Another save, snapshot, or club never shows them.
     placeholderData: (previousData, previousQuery) =>
       sameContext(previousQuery?.queryKey[3], context)
@@ -52,14 +53,12 @@ export function dashboardSigningsQueryOptions(
  */
 export function dashboardFirstSigningsQueryOptions(
   context: DashboardContext,
-  mode: DashboardSigningsRequest["mode"],
-  seasonStats: boolean,
+  request: Omit<DashboardSigningsRequest, "shortlistId" | "laneId">,
 ) {
   return dashboardSigningsQueryOptions(context, {
-    mode,
+    ...request,
     shortlistId: null,
     laneId: null,
-    seasonStats,
   });
 }
 

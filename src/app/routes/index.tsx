@@ -46,6 +46,8 @@ type DashboardSearch = {
   mode?: DashboardScoreMode;
   /** `false` turns season stats off for General mode; absent keeps them on. */
   stats?: false;
+  /** Turns the save's recruitment scope off for the signings, as in Search; absent keeps it on. */
+  scopeOff?: true;
 };
 
 export const Route = createFileRoute("/")({
@@ -56,8 +58,15 @@ export const Route = createFileRoute("/")({
     ...(search.stats === false || search.stats === "false"
       ? { stats: false as const }
       : {}),
+    ...(search.scopeOff === true || search.scopeOff === "true"
+      ? { scopeOff: true as const }
+      : {}),
   }),
-  loaderDeps: ({ search }) => ({ mode: search.mode, stats: search.stats }),
+  loaderDeps: ({ search }) => ({
+    mode: search.mode,
+    stats: search.stats,
+    scopeOff: search.scopeOff,
+  }),
   // Waits for the fast reads the header and the panels' context need, and
   // starts the panel reads without waiting: the signings read can take
   // seconds. A hover on the Dashboard link runs this too, and a cached result
@@ -77,7 +86,11 @@ export const Route = createFileRoute("/")({
       deps.mode ?? useMoneyballPreferences.getState().defaultAnalysisView;
     warmQuery(
       queryClient,
-      dashboardFirstSigningsQueryOptions(context, mode, deps.stats !== false),
+      dashboardFirstSigningsQueryOptions(context, {
+        mode,
+        seasonStats: deps.stats !== false,
+        recruitmentScope: deps.scopeOff !== true,
+      }),
     );
     warmQuery(queryClient, dashboardProspectsQueryOptions(context));
     warmQuery(queryClient, dashboardExpiringContractsQueryOptions(context));
@@ -291,12 +304,21 @@ function DashboardPage() {
           shortlists={save.playerShortlists}
           graphics={dashboardGraphics}
           describeRecruitmentFilter={formatRecruitmentFilter}
+          recruitmentScope={search.scopeOff !== true}
           scopeControl={
             <RecruitmentScopeControl
               context={{
                 saveId: context.saveId,
                 contextToken: context.contextToken,
               }}
+              off={search.scopeOff === true}
+              onOffChange={(off) =>
+                void navigate({
+                  search: ({ scopeOff: _scopeOff, ...previous }) =>
+                    off ? { ...previous, scopeOff: true as const } : previous,
+                  replace: true,
+                })
+              }
               compact
             />
           }

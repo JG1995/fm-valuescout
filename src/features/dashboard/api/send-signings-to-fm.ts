@@ -14,5 +14,6 @@ export function sendSigningsToFm(request: DashboardSigningsRequest) {
     shortlistId: request.shortlistId,
     laneId: request.laneId,
     seasonStats: request.seasonStats,
+    recruitmentScope: request.recruitmentScope,
   });
 }

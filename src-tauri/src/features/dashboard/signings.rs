@@ -168,6 +168,8 @@ pub(crate) struct SigningsRequest<'a> {
     pub(crate) lane_id: Option<&'a str>,
     /// Whether General mode applies season stats; Moneyball mode always does.
     pub(crate) season_stats: bool,
+    /// Whether the save's recruitment scope holds back the candidates outside it.
+    pub(crate) recruitment_scope: bool,
 }
 
 struct ScoredPlayer {
@@ -284,7 +286,11 @@ pub(crate) fn score_signings(
         return Ok(None);
     };
     let tactic = read_tactic(conn, save_id)?;
-    let recruitment_scope = scope_rules(conn, save_id)?;
+    let recruitment_scope = if request.recruitment_scope {
+        scope_rules(conn, save_id)?
+    } else {
+        Vec::new()
+    };
     let mode = request.mode;
     let kept = kept_stats_snapshots(conn, snapshot_id)?;
     let season_stats_available = !kept.is_empty() || snapshot_has_percentiles(conn, snapshot_id)?;
