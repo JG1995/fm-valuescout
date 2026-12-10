@@ -44,6 +44,37 @@ export function signingValueLine(
     .join(" · ");
 }
 
+/** A recommended signing's club with its crest and age, then their value line. */
+function SigningDetails({
+  recommendation,
+  mode,
+  graphics,
+}: {
+  recommendation: DashboardRecommendation;
+  mode: DashboardScoreMode;
+  graphics: DashboardGraphics;
+}) {
+  return (
+    <>
+      <p className={cardDetailClass}>
+        <span className="flex size-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
+          {graphics.crest(recommendation.clubUid)}
+        </span>
+        {/* A long club name gives way; the age stays whole. */}
+        <span className="truncate">{recommendation.club ?? "No club"}</span>
+        {recommendation.age === null ? null : (
+          <span className="shrink-0"> · {recommendation.age} years</span>
+        )}
+      </p>
+      <p className={cardDetailClass}>
+        <span className="truncate">
+          {signingValueLine(recommendation, mode)}
+        </span>
+      </p>
+    </>
+  );
+}
+
 /** One recommended signing: who, for which slot, and the points gained there. */
 export function SigningCard({
   recommendation,
@@ -75,23 +106,11 @@ export function SigningCard({
       view={mode}
       portrait={graphics.portrait(recommendation.uid, recommendation.name)}
       details={
-        <>
-          <p className={cardDetailClass}>
-            <span className="flex size-3 shrink-0 items-center justify-center rounded-[2px] bg-surface-container-high">
-              {graphics.crest(recommendation.clubUid)}
-            </span>
-            {/* A long club name gives way; the age stays whole. */}
-            <span className="truncate">{recommendation.club ?? "No club"}</span>
-            {recommendation.age === null ? null : (
-              <span className="shrink-0"> · {recommendation.age} years</span>
-            )}
-          </p>
-          <p className={cardDetailClass}>
-            <span className="truncate">
-              {signingValueLine(recommendation, mode)}
-            </span>
-          </p>
-        </>
+        <SigningDetails
+          recommendation={recommendation}
+          mode={mode}
+          graphics={graphics}
+        />
       }
       metricLabel="Gain"
       metric={
