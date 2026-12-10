@@ -1,5 +1,5 @@
+import { SegmentedToggle } from "@/components/ui/segmented-toggle/segmented-toggle";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
-import { SegmentedToggle } from "./segmented-toggle";
 
 const HORIZONS = [
   { value: "now", label: "Now" },

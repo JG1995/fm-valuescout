@@ -1,6 +1,6 @@
+import { SegmentedToggle } from "@/components/ui/segmented-toggle/segmented-toggle";
 import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import type { DashboardScoreMode } from "../types/dashboard";
-import { SegmentedToggle } from "./segmented-toggle";
 
 const MODES = [
   { value: "general", label: "General" },
