@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-10
+
+### Added
+
+- **Future signings.** **Recommended signings** on the Dashboard has a **Now | Future** switch. Future lists the club's realistic signings, or one shortlist's players, up to the development age limit set on Training (23 by default). It ranks them by the score the Planner expects them to reach: the score now, plus the share of the gap to potential that age, Professionalism, Ambition, and Determination suggest they close. Each player is listed only where his potential stands out most against the save, the slot Training would suggest for him, and nobody is compared with your own players. The recruitment scope, each slot's recruitment filters, and season stats apply as in Now. Future always uses the General score, and **Send all to an FM shortlist** sends the Future list.
+- **Turn the recruitment scope off on the Dashboard.** The scope chip in **Recommended signings** has the same × and undo buttons as Player Search, so you can see signings outside the scope without editing its rules. Turning it back on applies the same rules again. **Send all to an FM shortlist** follows the choice.
+
+### Changed
+
+- **More cards on the Dashboard.** Recommended signings and Development prospects now take all the width beside the Starting XI: three cards a row at 1280×720 (one before), four at 1600×900 (three before), and five at 1920×1080 (three before).
+
+### Removed
+
+- **Expiring contracts panel.** The Dashboard no longer lists players whose contracts are running out. Player Search still shows contract years.
+
+### Fixed
+
+- **Youth XI missing a player.** Development prospects dropped a slot where a young player had a score now but no potential score, such as a player past the development age limit, so he could be missing from the Youth XI.
+
 ## [0.44.1] - 2026-12-09
 
 ### Fixed
