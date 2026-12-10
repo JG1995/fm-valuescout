@@ -3127,10 +3127,9 @@ describe("player profile route", () => {
     const outcome = await screen.findByText(
       "Wonderkid Mentality updated Ambition from 10 to 20, Determination from 8 to 18.",
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(outcome.parentElement).toHaveFocus();
+    // The modal moves focus in an effect after it unmounts, so wait for it.
+    await waitFor(() => expect(outcome.parentElement).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows the persistent identity rail with the same identity and value on every section", async () => {
