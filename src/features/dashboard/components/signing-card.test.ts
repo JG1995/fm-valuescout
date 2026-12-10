@@ -16,6 +16,7 @@ const recommendation: DashboardRecommendation = {
   improvement: 30,
   agePenalty: 0,
   otherLanes: [],
+  outlook: null,
 };
 
 describe("signingValueLine", () => {

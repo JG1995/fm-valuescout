@@ -222,7 +222,7 @@ pub(super) fn choose_slot(
 /// Whether two lanes train the same: the same roles at the same positions, as a tactic's two
 /// centre-back or central-midfield slots often do. A player developing towards one may play
 /// the other, and the two count as one slot to grow into.
-pub(super) fn same_training(left: &TacticLane, right: &TacticLane) -> bool {
+pub(crate) fn same_training(left: &TacticLane, right: &TacticLane) -> bool {
     left.ip_role_id == right.ip_role_id
         && left.oop_role_id == right.oop_role_id
         && base_position(&left.ip_position) == base_position(&right.ip_position)

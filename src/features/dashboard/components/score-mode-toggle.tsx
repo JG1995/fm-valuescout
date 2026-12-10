@@ -1,36 +1,51 @@
+import { SegmentedToggle } from "@/components/ui/segmented-toggle/segmented-toggle";
+import { Tooltip } from "@/components/ui/tooltip/tooltip";
 import type { DashboardScoreMode } from "../types/dashboard";
 
-const MODES: readonly { mode: DashboardScoreMode; label: string }[] = [
-  { mode: "general", label: "General" },
-  { mode: "moneyball", label: "Moneyball" },
-];
+const MODES = [
+  { value: "general", label: "General" },
+  { value: "moneyball", label: "Moneyball" },
+] as const;
 
-/** Switches every score on the dashboard between attribute and Moneyball scoring. */
+/**
+ * Switches every score on the dashboard between attribute and Moneyball
+ * scoring. Future signings lock it to General, with a tooltip saying why.
+ */
 export function ScoreModeToggle({
   mode,
   onChange,
+  locked = false,
 }: {
   mode: DashboardScoreMode;
   onChange: (mode: DashboardScoreMode) => void;
+  /** Future signings are shown, which only attribute scores can rank. */
+  locked?: boolean;
 }) {
+  if (!locked) {
+    return (
+      <SegmentedToggle
+        legend="Score mode"
+        options={MODES}
+        value={mode}
+        onChange={onChange}
+      />
+    );
+  }
   return (
-    <fieldset className="inline-flex rounded-md border border-outline bg-surface-container-high p-0.5">
-      <legend className="sr-only">Score mode</legend>
-      {MODES.map((option) => (
-        <button
-          key={option.mode}
-          type="button"
-          aria-pressed={mode === option.mode}
-          className={
-            mode === option.mode
-              ? "h-8 rounded-sm bg-primary px-3 text-label-md text-on-primary"
-              : "h-8 rounded-sm px-3 text-label-md text-on-surface-variant hover:text-on-surface"
-          }
-          onClick={() => onChange(option.mode)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </fieldset>
+    <Tooltip
+      content="Future signings are ranked on attribute scores: season stats can't project how a player grows."
+      focusable
+    >
+      {(tooltipId) => (
+        <SegmentedToggle
+          legend="Score mode"
+          options={MODES}
+          value="general"
+          onChange={onChange}
+          disabled
+          aria-describedby={tooltipId}
+        />
+      )}
+    </Tooltip>
   );
 }

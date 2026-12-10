@@ -4,6 +4,7 @@ import type {
   DashboardContext,
   DashboardExpiringContracts,
   DashboardProspects,
+  DashboardScoreMode,
   DashboardSignings,
   DashboardSigningsRequest,
 } from "../types/dashboard";
@@ -17,6 +18,17 @@ function sameContext(left: unknown, right: DashboardContext) {
     context.snapshotId === right.snapshotId &&
     context.clubName === right.clubName
   );
+}
+
+/**
+ * The score mode a signings read uses: General for future signings, because
+ * only attribute scores have a potential to project.
+ */
+export function signingsMode(
+  mode: DashboardScoreMode,
+  future: boolean,
+): DashboardScoreMode {
+  return future ? "general" : mode;
 }
 
 // Shortlists and season stats change on other pages without invalidating
@@ -36,10 +48,11 @@ export function dashboardSigningsQueryOptions(
         laneId: request.laneId,
         seasonStats: request.seasonStats,
         recruitmentScope: request.recruitmentScope,
+        future: request.future,
       }),
     staleTime,
-    // A mode, shortlist, slot, season-stats, or scope change keeps the current rows until the
-    // replacement arrives. Another save, snapshot, or club never shows them.
+    // A mode, shortlist, slot, season-stats, scope, or Now and Future change keeps the current
+    // rows until the replacement arrives. Another save, snapshot, or club never shows them.
     placeholderData: (previousData, previousQuery) =>
       sameContext(previousQuery?.queryKey[3], context)
         ? previousData

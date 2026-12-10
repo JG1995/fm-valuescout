@@ -9,7 +9,6 @@ use crate::features::{
     player_metrics::compact::{
         player_current_column, player_metrics_join, player_potential_column, PLAYER_METRICS_ALIAS,
     },
-    scoring::combine::combine_role_scores,
 };
 
 use super::depth::{
@@ -770,17 +769,12 @@ pub(super) fn load_club_players(
                     .iter()
                     .zip(scores.chunks_exact(SCORES_PER_LANE))
                     .map(|(lane, scores)| {
-                        let fit = |ip_score, oop_score| {
-                            position_rule.lane_score(
-                                combine_role_scores(ip_score, oop_score, lane.ip_weight),
-                                &preferred_foot,
-                                &positions,
-                                lane,
-                            )
-                        };
-                        let current = fit(scores[0], scores[1])?;
-                        // A lane without a potential score promises no growth.
-                        Some((current, fit(scores[2], scores[3]).unwrap_or(current)))
+                        position_rule.lane_outlook(
+                            [scores[0], scores[1], scores[2], scores[3]],
+                            &preferred_foot,
+                            &positions,
+                            lane,
+                        )
                     })
                     .collect();
                 Ok(ClubPlayer {

@@ -182,6 +182,35 @@ impl Fixture {
             .expect("set slot score");
     }
 
+    /// Sets the player's age, and the Professionalism, Ambition, and Determination that decide
+    /// how much of his potential he is expected to reach.
+    pub(super) fn set_development(
+        &self,
+        uid: i64,
+        age: i64,
+        [professionalism, ambition, determination]: [i64; 3],
+    ) {
+        self.conn
+            .execute(
+                "UPDATE players
+                 SET age = ?1,
+                     personality_json = json_set(
+                         COALESCE(personality_json, '{}'), '$.Professionalism', ?2, '$.Ambition', ?3
+                     ),
+                     attributes_json = json_set(attributes_json, '$.Determination', ?4)
+                 WHERE snapshot_id = ?5 AND uid = ?6",
+                params![
+                    age,
+                    professionalism,
+                    ambition,
+                    determination,
+                    self.snapshot_id,
+                    uid
+                ],
+            )
+            .expect("set development");
+    }
+
     /// Sets one `players` column of the player's current-snapshot row.
     pub(super) fn set_player_column(&self, uid: i64, column: &str, value: impl rusqlite::ToSql) {
         self.set_snapshot_player_column(self.snapshot_id, uid, column, value);

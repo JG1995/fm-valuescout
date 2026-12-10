@@ -20,8 +20,9 @@ import { signingClubLine, signingValueLine } from "./signing-card";
 
 /**
  * Every tactic slot with its current player and the compared player who would
- * improve it most. Slots answer independently, so one player can appear for
- * several.
+ * improve it most or, for future signings, the young player expected to reach
+ * the highest score there. Slots answer independently, so one player can
+ * appear for slots that train the same.
  */
 export function SlotSigningsModal({
   open,
@@ -29,6 +30,7 @@ export function SlotSigningsModal({
   signings,
   mode,
   onModeChange,
+  future,
   poolLabel,
   candidateNoun,
   refreshing,
@@ -39,6 +41,8 @@ export function SlotSigningsModal({
   signings: DashboardSignings;
   mode: DashboardScoreMode;
   onModeChange: (mode: DashboardScoreMode) => void;
+  /** Whether the signings are future signings, which lock the mode to General. */
+  future: boolean;
   /** The compared shortlist's name, or "Realistic signings". */
   poolLabel: string;
   /** What one compared player is called, for example "realistic signing". */
@@ -47,23 +51,30 @@ export function SlotSigningsModal({
   refreshing: boolean;
   graphics: DashboardGraphics;
 }) {
+  // The rows describe the read they came from, which can trail `future`.
+  const futureRows = signings.futureMaxAge !== null;
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Best signing for each slot"
+      title={
+        future
+          ? "Best future signing for each slot"
+          : "Best signing for each slot"
+      }
       variant="informational"
       className="max-w-[64rem]!"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <p className="text-body-md text-on-surface-variant" role="status">
           {poolLabel}
+          {futureRows ? ` aged ${signings.futureMaxAge} or younger` : null}
           {signings.seasonStatsApplied
             ? ` with ${formatCount(signings.minimumMinutes)}+ minutes`
             : null}
           {refreshing ? " Updating…" : null}
         </p>
-        <ScoreModeToggle mode={mode} onChange={onModeChange} />
+        <ScoreModeToggle mode={mode} onChange={onModeChange} locked={future} />
       </div>
       {signings.scoresAvailable ? (
         <div
@@ -79,8 +90,12 @@ export function SlotSigningsModal({
               { label: "Slot", width: "w-44" },
               { label: "Current player", width: "w-60" },
               { label: "Best signing" },
-              { label: "Score", numeric: true, width: "w-16" },
-              { label: "Gain", numeric: true, width: "w-16" },
+              futureRows
+                ? { label: "Expected", numeric: true, width: "w-20" }
+                : { label: "Score", numeric: true, width: "w-16" },
+              futureRows
+                ? { label: "Potential", numeric: true, width: "w-20" }
+                : { label: "Gain", numeric: true, width: "w-16" },
             ]}
           >
             {orderedSlots(signings.slots).map((slot) => {
@@ -140,11 +155,18 @@ export function SlotSigningsModal({
                       <td className="px-2 text-right">
                         <Score
                           score={best.score}
-                          name={`${best.name} at ${label.compact}`}
+                          name={`${best.name}${best.outlook ? " expected" : ""} at ${label.compact}`}
                         />
                       </td>
                       <td className="px-2 text-right">
-                        <Gain points={best.improvement} />
+                        {best.outlook ? (
+                          <Score
+                            score={best.outlook.potential}
+                            name={`${best.name} potential at ${label.compact}`}
+                          />
+                        ) : (
+                          <Gain points={best.improvement} />
+                        )}
                       </td>
                     </>
                   ) : (
@@ -152,7 +174,8 @@ export function SlotSigningsModal({
                       colSpan={3}
                       className="px-2 text-body-sm text-on-surface-variant"
                     >
-                      No {candidateNoun} improves this slot
+                      No {candidateNoun}{" "}
+                      {futureRows ? "stands out in" : "improves"} this slot
                     </td>
                   )}
                 </tr>

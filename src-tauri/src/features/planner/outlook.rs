@@ -12,7 +12,7 @@ const AVERAGE_ATTRIBUTE: i64 = 10;
 
 /// The age and personality that decide how much of his potential a player reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Development {
+pub(crate) struct Development {
     pub(super) age: Option<i64>,
     pub(super) professionalism: Option<i64>,
     pub(super) ambition: Option<i64>,
@@ -20,8 +20,11 @@ pub(super) struct Development {
 }
 
 impl Development {
+    /// How many columns [`Development::columns`] selects.
+    pub(crate) const COLUMN_COUNT: usize = 4;
+
     /// The SQL columns [`Development::from_row`] reads, for `players` rows aliased `alias`.
-    pub(super) fn columns(alias: &str) -> String {
+    pub(crate) fn columns(alias: &str) -> String {
         format!(
             "{alias}.age,
              json_extract({alias}.personality_json, '$.Professionalism'),
@@ -31,7 +34,7 @@ impl Development {
     }
 
     /// Reads the four [`Development::columns`], the first of them at `first_column`.
-    pub(super) fn from_row(row: &Row<'_>, first_column: usize) -> rusqlite::Result<Self> {
+    pub(crate) fn from_row(row: &Row<'_>, first_column: usize) -> rusqlite::Result<Self> {
         Ok(Self {
             age: row.get(first_column)?,
             professionalism: row.get(first_column + 1)?,
@@ -97,7 +100,7 @@ pub(super) fn future_weight(team: PlannerTeam, development: &Development) -> f64
 }
 
 /// The score the player is expected to reach in a slot.
-pub(super) fn expected_score(current: u8, potential: u8, development: &Development) -> f64 {
+pub(crate) fn expected_score(current: u8, potential: u8, development: &Development) -> f64 {
     let current = f64::from(current);
     current + (f64::from(potential) - current).max(0.0) * development.reach()
 }
