@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use serde::Serialize;
 use tauri::State;
 
@@ -8,7 +6,7 @@ use crate::db::result_cache::ResultCache;
 use crate::db::Db;
 use crate::features::managed_club::service::capture_fm_action_context;
 use crate::features::memory_read::service::{self as bridge, DumpWaitConfig};
-use crate::features::moneyball::comparison::{ComparisonGroupsCache, GroupsSource};
+use crate::features::moneyball::comparison::ComparisonGroupsCache;
 use crate::features::planner::commands::RecruitmentFilterDto;
 use crate::features::player::boost_gate;
 use crate::features::snapshot::service::active_save_id;
@@ -248,11 +246,7 @@ fn read_dashboard_signings(
     cache: &SigningsCache,
     request: SigningsRequest<'_>,
 ) -> Result<Option<DashboardSigningsDto>, String> {
-    let scored = scored_signings(db, groups, cache, request)?;
-    (*scored)
-        .as_ref()
-        .map(|scored| scored.answer(request.lane_id).map(Into::into))
-        .transpose()
+    signings::read_signings(db, groups, &cache.0, request).map(|signings| signings.map(Into::into))
 }
 
 fn signings_request<'a>(
@@ -270,27 +264,6 @@ fn signings_request<'a>(
         // Moneyball mode applies season stats whatever the request says.
         season_stats: season_stats || mode == ScoreMode::Moneyball,
         recruitment_scope,
-    })
-}
-
-/// The active save's candidates scored against its starting XI, from the cache when the data
-/// has not changed since they were scored. The slot of the request only narrows an answer, so
-/// one scoring serves every slot.
-fn scored_signings(
-    db: &Db,
-    groups: &ComparisonGroupsCache,
-    cache: &SigningsCache,
-    request: SigningsRequest<'_>,
-) -> Result<Arc<Option<ScoredSignings>>, String> {
-    let key = format!(
-        "{:?}|{:?}|{}|{}",
-        request.mode, request.shortlist_id, request.season_stats, request.recruitment_scope
-    );
-    cache.0.get_or_compute(&key, db.generation(), || {
-        let conn = db.read()?;
-        let groups = GroupsSource::Cached(groups, conn.generation());
-        let scored = signings::score_signings(&conn, &groups, active_save_id(&conn)?, request)?;
-        Ok::<_, String>((conn.generation(), scored))
     })
 }
 
@@ -349,7 +322,7 @@ pub async fn send_dashboard_signings_to_fm(
             season_stats,
             recruitment_scope,
         )?;
-        let scored = scored_signings(&db, &groups, &cache, request)?;
+        let scored = signings::scored_signings(&db, &groups, &cache.0, request)?;
         let recommended = (*scored)
             .as_ref()
             .ok_or("Use Load Data to read your club's squad first")?
