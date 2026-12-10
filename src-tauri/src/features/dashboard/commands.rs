@@ -228,15 +228,8 @@ pub async fn get_dashboard_signings(
     let groups = groups.inner().clone();
     let cache = cache.inner().clone();
     blocking::run(move || {
-        read_dashboard_signings(
-            &db,
-            &groups,
-            &cache,
-            &mode,
-            shortlist_id,
-            lane_id.as_deref(),
-            season_stats,
-        )
+        let request = signings_request(&mode, shortlist_id, lane_id.as_deref(), season_stats)?;
+        read_dashboard_signings(&db, &groups, &cache, request)
     })
     .await
 }
@@ -245,12 +238,8 @@ fn read_dashboard_signings(
     db: &Db,
     groups: &ComparisonGroupsCache,
     cache: &SigningsCache,
-    mode: &str,
-    shortlist_id: Option<i64>,
-    lane_id: Option<&str>,
-    season_stats: bool,
+    request: SigningsRequest<'_>,
 ) -> Result<Option<DashboardSigningsDto>, String> {
-    let request = signings_request(mode, shortlist_id, lane_id, season_stats)?;
     let scored = scored_signings(db, groups, cache, request)?;
     (*scored)
         .as_ref()
@@ -566,10 +555,7 @@ mod tests {
                 db,
                 &ComparisonGroupsCache::default(),
                 &SigningsCache::default(),
-                "general",
-                None,
-                None,
-                true,
+                signings_request("general", None, None, true)?,
             )
         })
         .expect("signings on a reader")
@@ -578,16 +564,7 @@ mod tests {
         assert!(signings.tactic_is_default);
         assert_eq!(signings.slots.len(), 11);
         assert_eq!(
-            read_dashboard_signings(
-                &db,
-                &ComparisonGroupsCache::default(),
-                &SigningsCache::default(),
-                "potential",
-                None,
-                None,
-                true
-            )
-            .map(|_| ()),
+            signings_request("potential", None, None, true).map(|_| ()),
             Err("unknown dashboard score mode: potential".to_string())
         );
     }
@@ -604,7 +581,12 @@ mod tests {
         let groups = ComparisonGroupsCache::default();
         let cache = SigningsCache::default();
         let read = |lane_id: Option<&str>| {
-            read_dashboard_signings(&db, &groups, &cache, "general", None, lane_id, false)
+            read_dashboard_signings(
+                &db,
+                &groups,
+                &cache,
+                signings_request("general", None, lane_id, false)?,
+            )
         };
         let scored = read(None).expect("signings").expect("a managed club");
 
