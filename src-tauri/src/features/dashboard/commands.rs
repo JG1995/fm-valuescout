@@ -201,9 +201,8 @@ impl From<Signings> for DashboardSigningsDto {
 
 /// The active save's scored signings, kept as app state for the newest data generation: one
 /// entry for each score mode, candidate source, season-stats, and recruitment-scope choice last
-/// asked for. Every
-/// write advances the generation, so a tactic, Planner, shortlist, or data change scores
-/// again.
+/// asked for. Every write advances the generation, so a tactic, Planner, shortlist, or data
+/// change scores again.
 #[derive(Clone)]
 pub struct SigningsCache(ResultCache<Option<ScoredSignings>>);
 
