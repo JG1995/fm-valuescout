@@ -5,14 +5,14 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub mod commands;
 mod fm_shortlist;
+pub(crate) mod prospects;
 mod recruitment_filters;
 pub(crate) mod signings;
-pub(crate) mod squad;
 
 #[cfg(test)]
-mod signings_tests;
+mod prospects_tests;
 #[cfg(test)]
-mod squad_tests;
+mod signings_tests;
 #[cfg(test)]
 mod test_support;
 

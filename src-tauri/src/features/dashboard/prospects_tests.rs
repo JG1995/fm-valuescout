@@ -1,4 +1,4 @@
-use super::squad::get_prospects;
+use super::prospects::get_prospects;
 use super::test_support::{open_with_players, player, Fixture, HOME_CLUB, OTHER_CLUB};
 
 #[test]

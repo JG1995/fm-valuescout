@@ -12,11 +12,11 @@ use crate::features::player::boost_gate;
 use crate::features::snapshot::service::active_save_id;
 
 use super::fm_shortlist::{self, FmShortlistReport};
+use super::prospects::{self, Prospect, Prospects, YouthXiPlayer, YouthXiSlot};
 use super::signings::{
     self, IncumbentSource, LineupPlayer, LineupSlot, OtherLane, Outlook, Recommendation,
     ScoreBasis, ScoreMode, ScoredSignings, Signings, SigningsRequest,
 };
-use super::squad::{self, Prospect, Prospects, YouthXiPlayer, YouthXiSlot};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -490,7 +490,7 @@ pub async fn get_dashboard_prospects(
     let db = db.inner().clone();
     blocking::run(move || {
         let conn = db.read()?;
-        Ok(squad::get_prospects(&conn, active_save_id(&conn)?)?.map(Into::into))
+        Ok(prospects::get_prospects(&conn, active_save_id(&conn)?)?.map(Into::into))
     })
     .await
 }
