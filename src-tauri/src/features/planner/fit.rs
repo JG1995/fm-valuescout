@@ -84,6 +84,28 @@ impl PositionRule {
             }
         }
     }
+
+    /// The player's fit score in the lane now and at his potential, from his current IP and
+    /// OOP role scores and then his potential ones, or `None` when he cannot fill it. A lane
+    /// without a potential score promises no growth: his potential there is his score now.
+    pub(crate) fn lane_outlook(
+        self,
+        [ip_now, oop_now, ip_potential, oop_potential]: [Option<u8>; 4],
+        player_foot: &str,
+        positions: &BTreeMap<String, Option<i64>>,
+        lane: &TacticLane,
+    ) -> Option<(u8, u8)> {
+        let fit = |ip_score, oop_score| {
+            self.lane_score(
+                combine_role_scores(ip_score, oop_score, lane.ip_weight),
+                player_foot,
+                positions,
+                lane,
+            )
+        };
+        let current = fit(ip_now, oop_now)?;
+        Some((current, fit(ip_potential, oop_potential).unwrap_or(current)))
+    }
 }
 
 pub(super) fn is_goalkeeper_lane(lane: &TacticLane) -> bool {

@@ -14,7 +14,6 @@ use crate::features::player_metrics::compact::{
     player_current_column, player_metrics_join, player_potential_column, scores_revision,
     PLAYER_METRICS_ALIAS,
 };
-use crate::features::scoring::combine::combine_role_scores;
 
 use super::depth::PlannerTeam;
 use super::fit::{phase_fit_score, plays_lane, PositionRule};
@@ -80,17 +79,15 @@ impl LaneRankings {
         scores: &[Option<u8>],
         position_rule: PositionRule,
     ) {
-        let plays_lane = plays_lane(positions, lane);
-        let lane_fit = |ip_score, oop_score| {
-            if !plays_lane {
-                return None;
-            }
-            position_rule.lane_score(
-                combine_role_scores(ip_score, oop_score, lane.ip_weight),
+        let outlook = if plays_lane(positions, lane) {
+            position_rule.lane_outlook(
+                [scores[0], scores[1], scores[2], scores[3]],
                 player_foot,
                 positions,
                 lane,
             )
+        } else {
+            None
         };
         let phase_fit = |score, position| {
             phase_fit_score(
@@ -102,11 +99,8 @@ impl LaneRankings {
                 &lane.foot_preference,
             )
         };
-        let current = lane_fit(scores[0], scores[1]);
-        self.current.add(current);
-        // A lane without a potential score promises no growth.
-        self.potential
-            .add(lane_fit(scores[2], scores[3]).or(current));
+        self.current.add(outlook.map(|(current, _)| current));
+        self.potential.add(outlook.map(|(_, potential)| potential));
         self.ip_current.add(phase_fit(scores[0], &lane.ip_position));
         self.oop_current
             .add(phase_fit(scores[1], &lane.oop_position));

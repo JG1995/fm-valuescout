@@ -231,9 +231,8 @@ struct FutureBasis {
 
 /// Where a young candidate of a future read is heading.
 struct FutureFit {
-    /// His score in each slot at his potential, in lane order: his score now where he has no
-    /// potential score.
-    potential_scores: Vec<Option<u8>>,
+    /// His score in each slot now and at his potential, in lane order (`lane_outlook`).
+    outlooks: Vec<Option<(u8, u8)>>,
     /// The age and personality that decide how much of his potential he is expected to reach.
     development: Development,
     /// The slot where his potential ranks highest against every player in the save who can
@@ -557,9 +556,7 @@ impl ScoredSignings {
         let considered =
             |lane_index: &usize| lane_filter.map_or(true, |filter| filter == *lane_index);
         match &player.future {
-            Some(fit) => future_lanes(player, fit, &self.tactic)
-                .filter(considered)
-                .collect(),
+            Some(fit) => future_lanes(fit, &self.tactic).filter(considered).collect(),
             None => (0..self.tactic.lanes.len())
                 .filter(considered)
                 .filter(|&lane_index| {
@@ -1172,31 +1169,24 @@ fn load_players(
             }
         };
         let future = future.zip(row.development).map(|(basis, development)| {
-            let potential_scores = tactic
+            // Scored as the slot rankings score him, so his ranks there are his own.
+            let outlooks = tactic
                 .lanes
                 .iter()
+                .zip(row.role_scores.chunks(2))
                 .zip(row.potential_role_scores.chunks(2))
-                .zip(&lane_scores)
-                .map(|((lane, roles), current)| {
-                    tactic_adjusted_score(
-                        roles[0],
-                        roles[1],
-                        lane.ip_weight,
+                .map(|((lane, now), potential)| {
+                    PositionRule::Familiarity.lane_outlook(
+                        [now[0], now[1], potential[0], potential[1]],
                         &row.foot,
                         &positions,
                         lane,
                     )
-                    .or(*current)
                 })
-                .collect::<Vec<_>>();
-            let outlooks = lane_scores
-                .iter()
-                .zip(&potential_scores)
-                .map(|(current, potential)| current.zip(*potential))
                 .collect::<Vec<_>>();
             FutureFit {
                 standout: basis.rankings.development_lane(&outlooks),
-                potential_scores,
+                outlooks,
                 development,
             }
         });
@@ -1400,15 +1390,14 @@ fn recommend(
 /// The slots a future read can list the young candidate in: his standout slot, then the slots
 /// he can play that train the same, in lane order.
 fn future_lanes<'a>(
-    player: &'a ScoredPlayer,
-    fit: &FutureFit,
+    fit: &'a FutureFit,
     tactic: &'a PlannerTactic,
 ) -> impl Iterator<Item = usize> + 'a {
     let standout = fit.standout;
     let twins = (0..tactic.lanes.len()).filter(move |&lane_index| {
         standout.is_some_and(|standout| {
             lane_index != standout
-                && player.lane_scores[lane_index].is_some()
+                && fit.outlooks[lane_index].is_some()
                 && same_training(&tactic.lanes[lane_index], &tactic.lanes[standout])
         })
     });
@@ -1424,11 +1413,10 @@ fn recommend_future(
     tactic: &PlannerTactic,
     lane_filter: Option<usize>,
 ) -> Option<Recommendation> {
-    let lane_index = future_lanes(player, fit, tactic)
+    let lane_index = future_lanes(fit, tactic)
         .filter(|&lane_index| lane_filter.map_or(true, |filter| filter == lane_index))
         .find(|&lane_index| player.lane_allowed[lane_index])?;
-    let current = player.lane_scores[lane_index]?;
-    let potential = fit.potential_scores[lane_index].unwrap_or(current);
+    let (current, potential) = fit.outlooks[lane_index]?;
     let expected = expected_score(current, potential, &fit.development);
     Some(Recommendation {
         outlook: Some(Outlook {
