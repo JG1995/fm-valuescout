@@ -779,9 +779,20 @@ describe("Dashboard", () => {
       if (request.shortlistId === 7) {
         return signings([], { futureMaxAge: 23, candidates: 0 });
       }
-      return request.laneId === "left_back"
-        ? signings([], { futureMaxAge: 23 })
-        : signings([], { futureMaxAge: 23, filteredOut: 2 });
+      if (request.laneId === "left_back") {
+        return signings([], { futureMaxAge: 23 });
+      }
+      return request.laneId === "goalkeeper"
+        ? signings([], {
+            futureMaxAge: 23,
+            filteredOut: 2,
+            underMinimumMinutes: 2,
+          })
+        : signings([], {
+            futureMaxAge: 23,
+            filteredOut: 2,
+            underMinimumMinutes: 1,
+          });
     });
     renderDashboard("/?future=true");
 
@@ -792,8 +803,24 @@ describe("Dashboard", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /2 realistic signings stand out in a slot but fail its recruitment filters/,
+        /2 realistic signings stand out in a slot but fail its recruitment filters or have under 450 minutes this season/,
       ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Turn off season stats" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Home Keeper/ }));
+    expect(
+      await screen.findByText("No realistic signing for GK has enough minutes"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /2 realistic signings stand out there but have under 450 minutes this season/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Turn off season stats" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Home Left Back/ }));

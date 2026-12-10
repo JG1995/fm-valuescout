@@ -130,7 +130,8 @@ pub(crate) struct Recommendation {
     /// player has under `MIN_SEASON_MINUTES` minutes this season and borrows them.
     pub(crate) borrowed_stats_date: Option<String>,
     pub(crate) lane_id: String,
-    /// His score in the slot after `age_penalty`.
+    /// His score in the slot after `age_penalty`, or for a future signing the score he is
+    /// expected to reach.
     pub(crate) score: u8,
     /// Points above the slot's incumbent, or the whole score when the slot has none.
     pub(crate) improvement: u8,
@@ -164,12 +165,14 @@ pub(crate) struct Signings {
     /// How many players are compared: the requested shortlist's players in the current
     /// snapshot outside the managed club. Realistic signings are not counted, so without a
     /// shortlist this is `None` when the club has any and `Some(0)` when it has none. In
-    /// Moneyball mode a realistic signing also needs season statistics.
+    /// Moneyball mode a realistic signing also needs season statistics, and in a future read
+    /// every candidate is aged up to `future_max_age`.
     pub(crate) candidates: Option<usize>,
     pub(crate) total_recommendations: usize,
     pub(crate) recommendations: Vec<Recommendation>,
     /// Candidates who would improve a considered slot but are held back from every slot they
-    /// would improve: by its recruitment filters, or by too few minutes.
+    /// would improve: by its recruitment filters, or by too few minutes. In a future read, the
+    /// slots are those the candidate stands out in.
     pub(crate) filtered_out: usize,
     /// Of `filtered_out`, those held back by having under `MIN_SEASON_MINUTES` minutes.
     pub(crate) under_minimum_minutes: usize,
@@ -287,7 +290,8 @@ enum PlayerScope<'a> {
     /// The players of one of the save's shortlists outside the managed club.
     Shortlist(i64),
     /// The club's realistic signings outside it. In General mode these are only the ones who
-    /// could improve a slot, given each slot's incumbent score.
+    /// could improve a slot, given each slot's incumbent score, except in a future read, which
+    /// compares nobody and reads those young enough instead.
     RealisticSignings(&'a [Option<u8>]),
 }
 
@@ -662,12 +666,17 @@ impl ScoredSignings {
     }
 }
 
-/// Orders the higher expected score first, then the higher potential, then by name.
+/// Orders the higher expected score first, then the higher potential, then by name. The score
+/// a card shows comes first, then its tenths, so the order never contradicts what is shown.
 fn by_outlook(left: &Recommendation, right: &Recommendation) -> Ordering {
     let rank = |recommendation: &Recommendation| {
-        recommendation
-            .outlook
-            .map(|outlook| (outlook.expected_tenths, outlook.potential))
+        recommendation.outlook.map(|outlook| {
+            (
+                recommendation.score,
+                outlook.expected_tenths,
+                outlook.potential,
+            )
+        })
     };
     rank(right)
         .cmp(&rank(left))

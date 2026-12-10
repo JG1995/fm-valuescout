@@ -1466,6 +1466,149 @@ fn future_signings_rank_young_candidates_by_the_score_they_are_expected_to_reach
         },
     );
     assert_eq!(uids(&unscoped.recommendations), [10, 14]);
+
+    // With nobody young enough, the club has no future signing to compare.
+    fixture
+        .conn
+        .execute(
+            "UPDATE saves SET development_max_age = 15 WHERE id = ?1",
+            [fixture.save_id],
+        )
+        .expect("lower the development age limit");
+    assert_eq!(signings(&fixture, FUTURE).candidates, Some(0));
+}
+
+#[test]
+fn future_signings_rank_by_the_score_they_show_then_potential_then_name() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(2, "Home Left Back", HOME_CLUB, "DL"),
+        player(50, "Ann Back", OTHER_CLUB, "DL"),
+        player(51, "Zed Back", OTHER_CLUB, "DL"),
+        player(52, "Abe Back", OTHER_CLUB, "DL"),
+        player(53, "Dan Back", OTHER_CLUB, "DL"),
+    ]);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    set_outlook(&fixture, 2, "left_back", 60, 60);
+    // Expected: 50 reaches 75.46, 51 and 52 reach 75.52, and 53 reaches 75.52 with more
+    // potential. All four round to 75.5 in tenths.
+    for (uid, age, now, potential, personality) in [
+        (50, 21, 70, 83, [4, 4, 4]),
+        (51, 18, 72, 80, [1, 1, 1]),
+        (52, 18, 72, 80, [1, 1, 1]),
+        (53, 21, 71, 82, [5, 1, 3]),
+    ] {
+        set_outlook(&fixture, uid, "left_back", now, potential);
+        fixture.set_development(uid, age, personality);
+    }
+
+    // 50 has the most potential, but his 75.46 shows as 75, so he comes after the 76s.
+    assert_eq!(
+        outlooks(&signings(&fixture, FUTURE).recommendations),
+        [
+            (53, "left_back", 76, (71, 82)),
+            (52, "left_back", 76, (72, 80)),
+            (51, "left_back", 76, (72, 80)),
+            (50, "left_back", 75, (70, 83)),
+        ]
+    );
+}
+
+#[test]
+fn future_signings_follow_season_stats_and_the_chosen_candidates() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(2, "Home Left Back", HOME_CLUB, "DL"),
+        player(10, "Regular Talent", OTHER_CLUB, "DL"),
+        player(11, "Short Sample Talent", OTHER_CLUB, "DL"),
+    ]);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    set_outlook(&fixture, 2, "left_back", 60, 60);
+    for (uid, minutes) in [(10, 900), (11, 200)] {
+        set_outlook(&fixture, uid, "left_back", 60, 80);
+        fixture.set_development(uid, 19, [10, 10, 10]);
+        fixture.set_season_stats(uid, 50.0, &[]);
+        fixture.set_season_minutes(uid, minutes);
+    }
+
+    let applied = signings(&fixture, FUTURE);
+    assert!(applied.season_stats_applied);
+    assert_eq!(uids(&applied.recommendations), [10]);
+    assert_eq!(
+        (applied.filtered_out, applied.under_minimum_minutes),
+        (1, 1)
+    );
+    let without_stats = SigningsRequest {
+        season_stats: false,
+        ..FUTURE
+    };
+    // Level in every score, they are listed by name.
+    assert_eq!(
+        uids(&signings(&fixture, without_stats).recommendations),
+        [10, 11]
+    );
+
+    let shortlist = fixture.add_shortlist("Targets", &[11]);
+    let shortlisted = signings(
+        &fixture,
+        SigningsRequest {
+            shortlist_id: Some(shortlist),
+            ..without_stats
+        },
+    );
+    assert_eq!(uids(&shortlisted.recommendations), [11]);
+    assert_eq!(shortlisted.candidates, Some(1));
+}
+
+#[test]
+fn a_future_signing_without_room_to_grow_is_expected_at_his_score_now() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(40, "Finished Talent", OTHER_CLUB, "DL"),
+        player(41, "Unprojected Talent", OTHER_CLUB, "DL"),
+    ]);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    set_outlook(&fixture, 40, "left_back", 60, 60);
+    // No potential score in the slot promises no growth.
+    fixture.set_slot_score(41, "left_back", 55);
+    for uid in [40, 41] {
+        fixture.set_development(uid, 19, [10, 10, 10]);
+    }
+
+    assert_eq!(
+        outlooks(&signings(&fixture, FUTURE).recommendations),
+        [
+            (40, "left_back", 60, (60, 60)),
+            (41, "left_back", 55, (55, 55)),
+        ]
+    );
+
+    // Potential scores from an older projection model are not read.
+    fixture
+        .conn
+        .execute(
+            "UPDATE player_role_metrics SET projection_model_version = projection_model_version - 1
+             WHERE snapshot_id = ?1 AND uid = 40",
+            [fixture.snapshot_id],
+        )
+        .expect("drop one player's projection");
+    assert_eq!(
+        get_signings(
+            &fixture.conn,
+            &GroupsSource::Uncached,
+            fixture.save_id,
+            FUTURE
+        )
+        .map(|_| ()),
+        Err("Current potential snapshot is incomplete".to_string())
+    );
+    assert!(get_signings(
+        &fixture.conn,
+        &GroupsSource::Uncached,
+        fixture.save_id,
+        GENERAL
+    )
+    .is_ok());
 }
 
 #[test]

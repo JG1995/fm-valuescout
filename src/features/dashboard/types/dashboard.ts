@@ -81,7 +81,10 @@ export type DashboardRecommendation = {
    */
   borrowedStatsDate: string | null;
   laneId: string;
-  /** The score in the slot after `agePenalty`. */
+  /**
+   * The score in the slot after `agePenalty`, or a future signing's expected
+   * score.
+   */
   score: number;
   /** Points above the slot's incumbent, or the whole score for an empty slot. */
   improvement: number;
@@ -105,7 +108,8 @@ export type DashboardSignings = {
    * How many players are compared: the requested shortlist's players in the
    * snapshot outside the managed club. Realistic signings are not counted, so
    * without a shortlist this is null when the club has any and 0 when it has
-   * none. In Moneyball mode a realistic signing also needs season stats.
+   * none. In Moneyball mode a realistic signing also needs season stats, and
+   * in a future read every candidate is aged up to `futureMaxAge`.
    */
   candidates: number | null;
   totalRecommendations: number;
@@ -113,7 +117,7 @@ export type DashboardSignings = {
   /**
    * Candidates who would improve a considered slot but are held back from
    * every slot they would improve: by its recruitment filters, or by too few
-   * minutes.
+   * minutes. In a future read, the slots are those the candidate stands out in.
    */
   filteredOut: number;
   /** Of `filteredOut`, those under `minimumMinutes` minutes. */

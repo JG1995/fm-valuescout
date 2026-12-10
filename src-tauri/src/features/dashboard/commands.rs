@@ -146,7 +146,7 @@ pub struct RecommendationDto {
     /// The in-game date of kept statistics behind a Moneyball score.
     pub borrowed_stats_date: Option<String>,
     pub lane_id: String,
-    /// The score after `age_penalty`.
+    /// The score after `age_penalty`, or a future signing's expected score.
     pub score: u8,
     pub improvement: u8,
     /// Points taken off for his age.
