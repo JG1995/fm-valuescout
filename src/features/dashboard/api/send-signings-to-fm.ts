@@ -15,5 +15,6 @@ export function sendSigningsToFm(request: DashboardSigningsRequest) {
     laneId: request.laneId,
     seasonStats: request.seasonStats,
     recruitmentScope: request.recruitmentScope,
+    future: request.future,
   });
 }

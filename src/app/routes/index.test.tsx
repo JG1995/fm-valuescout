@@ -98,6 +98,7 @@ function recommendation(
     improvement,
     agePenalty: 0,
     otherLanes: [],
+    outlook: null,
   };
 }
 
@@ -109,6 +110,11 @@ const LEFT_BACK_TARGET = recommendation(
   20,
 );
 const KEEPER_TARGET = recommendation(10, "Better Keeper", "goalkeeper", 75, 5);
+const FUTURE_LEFT_BACK: DashboardRecommendation = {
+  ...recommendation(12, "Young Left Back", "left_back", 79, 0),
+  age: 20,
+  outlook: { current: 68, potential: 80 },
+};
 
 function signings(
   recommendations: DashboardRecommendation[],
@@ -126,6 +132,7 @@ function signings(
     minimumMinutes: 450,
     seasonStatsAvailable: true,
     seasonStatsApplied: true,
+    futureMaxAge: null,
     ...overrides,
   };
 }
@@ -325,6 +332,7 @@ describe("Dashboard", () => {
         laneId: null,
         seasonStats: false,
         recruitmentScope: false,
+        future: false,
       },
     ]);
     expect(requestCount("get_dashboard_prospects")).toBe(1);
@@ -344,6 +352,7 @@ describe("Dashboard", () => {
           laneId: null,
           seasonStats: false,
           recruitmentScope: false,
+          future: false,
         }),
       ]),
     );
@@ -415,6 +424,7 @@ describe("Dashboard", () => {
         laneId: null,
         seasonStats: true,
         recruitmentScope: true,
+        future: false,
       });
     }
   });
@@ -435,6 +445,7 @@ describe("Dashboard", () => {
       laneId: "goalkeeper",
       seasonStats: true,
       recruitmentScope: true,
+      future: false,
     });
 
     await user.click(screen.getByRole("button", { name: "Show all slots" }));
@@ -450,6 +461,7 @@ describe("Dashboard", () => {
       laneId: null,
       seasonStats: true,
       recruitmentScope: true,
+      future: false,
     });
     expect(
       screen.getByText(/^1 of 6 would improve your XI/),
@@ -485,6 +497,7 @@ describe("Dashboard", () => {
         laneId: "goalkeeper",
         seasonStats: true,
         recruitmentScope: true,
+        future: false,
       },
     ]);
 
@@ -674,6 +687,134 @@ describe("Dashboard", () => {
     );
     await waitFor(() => expect(signingCards()).toHaveLength(1));
     expect(router.state.location.search).toEqual({});
+  });
+
+  it("shows future signings in General mode and keeps Future in the URL", async () => {
+    const user = userEvent.setup();
+    useMoneyballPreferences.setState({ defaultAnalysisView: "moneyball" });
+    await seedManagedClub();
+    setDashboardSigningsIpcMock((request) =>
+      request.future
+        ? signings([FUTURE_LEFT_BACK], { futureMaxAge: 23 })
+        : answerSignings(request),
+    );
+    const { router } = renderDashboard();
+    await waitFor(() => expect(signingNames()).toEqual(["Better Keeper"]));
+
+    await user.click(screen.getByRole("button", { name: "Future" }));
+
+    await waitFor(() => expect(signingNames()).toEqual(["Young Left Back"]));
+    expect(getDashboardSigningsIpcRequests().at(-1)).toEqual({
+      mode: "general",
+      shortlistId: null,
+      laneId: null,
+      seasonStats: true,
+      recruitmentScope: true,
+      future: true,
+    });
+    expect(router.state.location.search).toEqual({ future: true });
+    expect(screen.getByText(/^1 aged 23 or younger/)).toBeInTheDocument();
+    const [card] = signingCards();
+    expect(card).toHaveTextContent("Expected");
+    expect(
+      within(card).getByRole("img", {
+        name: /Young Left Back expected at DL: 79/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("img", { name: /Young Left Back now at DL: 68/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("img", {
+        name: /Young Left Back potential at DL: 80/,
+      }),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole("link")).toHaveAttribute(
+      "href",
+      "/players/12?view=general",
+    );
+    // Only attribute scores project, so Moneyball waits, still remembered.
+    const modes = screen.getByRole("group", { name: "Score mode" });
+    expect(modes).toBeDisabled();
+    expect(
+      within(modes).getByRole("button", { name: "General" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(useMoneyballPreferences.getState().defaultAnalysisView).toBe(
+      "moneyball",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Now" }));
+
+    await waitFor(() => expect(signingNames()).toEqual(["Better Keeper"]));
+    expect(router.state.location.search).toEqual({});
+    expect(getDashboardSigningsIpcRequests().at(-1)).toMatchObject({
+      mode: "moneyball",
+      future: false,
+    });
+  });
+
+  it("starts a future read from the loader in General mode", async () => {
+    useMoneyballPreferences.setState({ defaultAnalysisView: "moneyball" });
+    await seedManagedClub();
+    const { router } = dashboardRouter("/?future=true&mode=moneyball");
+
+    await router.load();
+
+    expect(getDashboardSigningsIpcRequests()).toEqual([
+      {
+        mode: "general",
+        shortlistId: null,
+        laneId: null,
+        seasonStats: true,
+        recruitmentScope: true,
+        future: true,
+      },
+    ]);
+  });
+
+  it("says why no future signing is listed", async () => {
+    const user = userEvent.setup();
+    await seedManagedClub();
+    setDashboardSigningsIpcMock((request) => {
+      if (request.shortlistId === 7) {
+        return signings([], { futureMaxAge: 23, candidates: 0 });
+      }
+      return request.laneId === "left_back"
+        ? signings([], { futureMaxAge: 23 })
+        : signings([], { futureMaxAge: 23, filteredOut: 2 });
+    });
+    renderDashboard("/?future=true");
+
+    expect(
+      await screen.findByText(
+        "No realistic signing aged 23 or younger passes your requirements",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /2 realistic signings stand out in a slot but fail its recruitment filters/,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Home Left Back/ }));
+    expect(
+      await screen.findByText("No realistic signing stands out at DL"),
+    ).toBeInTheDocument();
+    // The slot chip's × and the empty state both offer it.
+    const [showAll] = screen.getAllByRole("button", { name: "Show all slots" });
+    await user.click(showAll);
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Candidates" }),
+      "Targets",
+    );
+    expect(
+      await screen.findByText("No shortlisted players aged 23 or younger"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Training" })).toHaveAttribute(
+      "href",
+      "/my-club?view=training",
+    );
   });
 
   it("offers to turn season stats off when too few minutes empty a slot", async () => {
@@ -914,6 +1055,56 @@ describe("Dashboard", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("opens the best future signing for each slot", async () => {
+    const user = userEvent.setup();
+    await seedManagedClub();
+    setDashboardSigningsIpcMock(() =>
+      signings([FUTURE_LEFT_BACK], {
+        futureMaxAge: 23,
+        slots: [
+          KEEPER_SLOT,
+          { ...LEFT_BACK_SLOT, bestSigning: FUTURE_LEFT_BACK },
+          STRIKER_SLOT,
+        ],
+      }),
+    );
+    renderDashboard("/?future=true");
+
+    await user.click(
+      await screen.findByRole("button", { name: "Best per slot" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best future signing for each slot",
+    });
+    expect(dialog).toHaveTextContent(
+      "Realistic signings aged 23 or younger with 450+ minutes",
+    );
+    expect(
+      within(dialog).getByRole("columnheader", { name: "Expected" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("columnheader", { name: "Potential" }),
+    ).toBeInTheDocument();
+    const [keeper, leftBack] = within(dialog).getAllByRole("row").slice(1);
+    expect(keeper).toHaveTextContent(
+      "No realistic signing stands out in this slot",
+    );
+    expect(
+      within(leftBack).getByRole("img", {
+        name: /Young Left Back expected at DL: 79/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(leftBack).getByRole("img", {
+        name: /Young Left Back potential at DL: 80/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("group", { name: "Score mode" }),
+    ).toBeDisabled();
   });
 
   it("opens the youth XI in the tactic's slots", async () => {

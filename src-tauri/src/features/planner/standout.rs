@@ -119,7 +119,7 @@ impl LaneRankings {
 
 /// Every tactic lane's rankings, in the tactic's lane order.
 #[derive(Debug, Clone)]
-pub(super) struct SlotRankings {
+pub(crate) struct SlotRankings {
     lanes: Vec<LaneRankings>,
 }
 
@@ -144,7 +144,7 @@ impl SlotRankings {
     /// The lane the player is growing into: the one where his potential fit score ranks
     /// highest against the save, whatever he scores now. Level lanes go as in
     /// [`Self::standout_lane`].
-    pub(super) fn development_lane(&self, lane_scores: &[Option<(u8, u8)>]) -> Option<usize> {
+    pub(crate) fn development_lane(&self, lane_scores: &[Option<(u8, u8)>]) -> Option<usize> {
         self.lane_by_rank(1.0, lane_scores)
     }
 
@@ -249,7 +249,7 @@ fn kept_rankings() -> MutexGuard<'static, KeptRankings> {
 /// change ([`RankingsKey`]). The Training workspace, the Squad overview, the Planner board, and
 /// Best role fit all ask for the same rankings, and each ranking reads the whole snapshot. Two
 /// readers that miss together rank once: the second waits for the first.
-pub(super) fn slot_rankings(
+pub(crate) fn slot_rankings(
     conn: &Connection,
     snapshot_id: i64,
     tactic: &PlannerTactic,

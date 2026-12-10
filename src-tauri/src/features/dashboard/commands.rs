@@ -13,8 +13,8 @@ use crate::features::snapshot::service::active_save_id;
 
 use super::fm_shortlist::{self, FmShortlistReport};
 use super::signings::{
-    self, IncumbentSource, LineupPlayer, LineupSlot, OtherLane, Recommendation, ScoreBasis,
-    ScoreMode, ScoredSignings, Signings, SigningsRequest,
+    self, IncumbentSource, LineupPlayer, LineupSlot, OtherLane, Outlook, Recommendation,
+    ScoreBasis, ScoreMode, ScoredSignings, Signings, SigningsRequest,
 };
 use super::squad::{
     self, ExpiringContract, ExpiringContracts, Prospect, Prospects, YouthXiPlayer, YouthXiSlot,
@@ -119,6 +119,22 @@ impl From<OtherLane> for OtherLaneDto {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OutlookDto {
+    pub current: u8,
+    pub potential: u8,
+}
+
+impl From<Outlook> for OutlookDto {
+    fn from(value: Outlook) -> Self {
+        Self {
+            current: value.current,
+            potential: value.potential,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RecommendationDto {
     pub uid: i64,
     pub name: String,
@@ -136,6 +152,8 @@ pub struct RecommendationDto {
     /// Points taken off for his age.
     pub age_penalty: u8,
     pub other_lanes: Vec<OtherLaneDto>,
+    /// A future signing's scores now and at potential; `score` is then his expected score.
+    pub outlook: Option<OutlookDto>,
 }
 
 impl From<Recommendation> for RecommendationDto {
@@ -154,6 +172,7 @@ impl From<Recommendation> for RecommendationDto {
             improvement: value.improvement,
             age_penalty: value.age_penalty,
             other_lanes: value.other_lanes.into_iter().map(Into::into).collect(),
+            outlook: value.outlook.map(Into::into),
         }
     }
 }
@@ -177,6 +196,8 @@ pub struct DashboardSigningsDto {
     pub minimum_minutes: i64,
     pub season_stats_available: bool,
     pub season_stats_applied: bool,
+    /// The save's development age limit in a future read.
+    pub future_max_age: Option<i64>,
 }
 
 impl From<Signings> for DashboardSigningsDto {
@@ -193,14 +214,15 @@ impl From<Signings> for DashboardSigningsDto {
             minimum_minutes: signings::MIN_SEASON_MINUTES,
             season_stats_available: value.season_stats_available,
             season_stats_applied: value.season_stats_applied,
+            future_max_age: value.future_max_age,
         }
     }
 }
 
 /// The active save's scored signings, kept as app state for the newest data generation: one
-/// entry for each score mode, candidate source, season-stats, and recruitment-scope choice last
-/// asked for. Every write advances the generation, so a tactic, Planner, shortlist, or data
-/// change scores again.
+/// entry for each score mode, candidate source, season-stats, recruitment-scope, and Now or
+/// Future choice last asked for. Every write advances the generation, so a tactic, Planner,
+/// shortlist, or data change scores again.
 #[derive(Clone)]
 pub struct SigningsCache(ResultCache<Option<ScoredSignings>>);
 
@@ -211,7 +233,9 @@ impl Default for SigningsCache {
 }
 
 /// The active save's starting XI and recommended signings in a score mode (`general` or
-/// `moneyball`), or `null` without a current snapshot or a managed club.
+/// `moneyball`), or `null` without a current snapshot or a managed club. With `future`, in
+/// General mode only, the signings are young candidates ranked by the score they are expected
+/// to reach.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Tauri deserializes this flat request payload.
 pub async fn get_dashboard_signings(
@@ -220,6 +244,7 @@ pub async fn get_dashboard_signings(
     lane_id: Option<String>,
     season_stats: bool,
     recruitment_scope: bool,
+    future: bool,
     db: State<'_, Db>,
     groups: State<'_, ComparisonGroupsCache>,
     cache: State<'_, SigningsCache>,
@@ -234,6 +259,7 @@ pub async fn get_dashboard_signings(
             lane_id.as_deref(),
             season_stats,
             recruitment_scope,
+            future,
         )?;
         read_dashboard_signings(&db, &groups, &cache, request)
     })
@@ -255,8 +281,12 @@ fn signings_request<'a>(
     lane_id: Option<&'a str>,
     season_stats: bool,
     recruitment_scope: bool,
+    future: bool,
 ) -> Result<SigningsRequest<'a>, String> {
     let mode = ScoreMode::parse(mode)?;
+    if future && mode == ScoreMode::Moneyball {
+        return Err("future signings are ranked on attribute scores, not Moneyball".to_string());
+    }
     Ok(SigningsRequest {
         mode,
         shortlist_id,
@@ -264,6 +294,7 @@ fn signings_request<'a>(
         // Moneyball mode applies season stats whatever the request says.
         season_stats: season_stats || mode == ScoreMode::Moneyball,
         recruitment_scope,
+        future,
     })
 }
 
@@ -305,6 +336,7 @@ pub async fn send_dashboard_signings_to_fm(
     lane_id: Option<String>,
     season_stats: bool,
     recruitment_scope: bool,
+    future: bool,
     db: State<'_, Db>,
     groups: State<'_, ComparisonGroupsCache>,
     cache: State<'_, SigningsCache>,
@@ -321,6 +353,7 @@ pub async fn send_dashboard_signings_to_fm(
             lane_id.as_deref(),
             season_stats,
             recruitment_scope,
+            future,
         )?;
         let scored = signings::scored_signings(&db, &groups, &cache.0, request)?;
         let recommended = (*scored)
@@ -546,7 +579,7 @@ mod tests {
                 db,
                 &ComparisonGroupsCache::default(),
                 &SigningsCache::default(),
-                signings_request("general", None, None, true, true)?,
+                signings_request("general", None, None, true, true, false)?,
             )
         })
         .expect("signings on a reader")
@@ -555,8 +588,12 @@ mod tests {
         assert!(signings.tactic_is_default);
         assert_eq!(signings.slots.len(), 11);
         assert_eq!(
-            signings_request("potential", None, None, true, true).map(|_| ()),
+            signings_request("potential", None, None, true, true, false).map(|_| ()),
             Err("unknown dashboard score mode: potential".to_string())
+        );
+        assert_eq!(
+            signings_request("moneyball", None, None, true, true, true).map(|_| ()),
+            Err("future signings are ranked on attribute scores, not Moneyball".to_string())
         );
     }
 
@@ -576,7 +613,7 @@ mod tests {
                 &db,
                 &groups,
                 &cache,
-                signings_request("general", None, lane_id, false, true)?,
+                signings_request("general", None, lane_id, false, true, false)?,
             )
         };
         let scored = read(None).expect("signings").expect("a managed club");
@@ -601,9 +638,18 @@ mod tests {
             &db,
             &groups,
             &cache,
-            signings_request("general", None, None, false, false).expect("request"),
+            signings_request("general", None, None, false, false, false).expect("request"),
         )
         .expect("scored without the scope")
+        .is_none());
+        // A future read ranks other candidates, so it is scored again too.
+        assert!(read_dashboard_signings(
+            &db,
+            &groups,
+            &cache,
+            signings_request("general", None, None, false, true, true).expect("request"),
+        )
+        .expect("scored for the future")
         .is_none());
 
         db.0.lock()

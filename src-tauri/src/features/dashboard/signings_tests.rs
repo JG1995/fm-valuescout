@@ -16,9 +16,14 @@ const GENERAL: SigningsRequest<'static> = SigningsRequest {
     lane_id: None,
     season_stats: true,
     recruitment_scope: true,
+    future: false,
 };
 const MONEYBALL: SigningsRequest<'static> = SigningsRequest {
     mode: ScoreMode::Moneyball,
+    ..GENERAL
+};
+const FUTURE: SigningsRequest<'static> = SigningsRequest {
+    future: true,
     ..GENERAL
 };
 
@@ -61,6 +66,28 @@ fn ranked(recommendations: &[Recommendation]) -> Vec<(i64, &str, u8, u8)> {
             )
         })
         .collect()
+}
+
+/// Each future signing as `(uid, lane, expected score, (now, potential))`.
+fn outlooks(recommendations: &[Recommendation]) -> Vec<(i64, &str, u8, (u8, u8))> {
+    recommendations
+        .iter()
+        .map(|recommendation| {
+            let outlook = recommendation.outlook.expect("a future signing's outlook");
+            (
+                recommendation.uid,
+                recommendation.lane_id.as_str(),
+                recommendation.score,
+                (outlook.current, outlook.potential),
+            )
+        })
+        .collect()
+}
+
+/// Sets the player's slot score now and at his potential.
+fn set_outlook(fixture: &Fixture, uid: i64, lane_id: &str, now: u8, potential: u8) {
+    fixture.set_slot_score(uid, lane_id, now);
+    fixture.set_potential_slot_score(uid, lane_id, potential);
 }
 
 #[test]
@@ -1330,5 +1357,206 @@ fn a_borrowed_sample_meets_the_minimum_and_ranks_among_its_kept_peers_in_filters
     assert_eq!(
         (signings.filtered_out, signings.under_minimum_minutes),
         (0, 0)
+    );
+}
+
+#[test]
+fn future_signings_rank_young_candidates_by_the_score_they_are_expected_to_reach() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(2, "Home Left Back", HOME_CLUB, "DL"),
+        player(10, "Raw Talent", OTHER_CLUB, "DL"),
+        player(11, "Driven Talent", OTHER_CLUB, "DL"),
+        player(12, "Too Old", OTHER_CLUB, "DL"),
+        player(13, "Unknown Age", OTHER_CLUB, "DL"),
+        player(14, "Modest Talent", OTHER_CLUB, "DL"),
+    ]);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    set_outlook(&fixture, 2, "left_back", 60, 60);
+    for (uid, age, now, potential, personality) in [
+        (10, 17, 55, 85, [6, 8, 10]),
+        (11, 20, 68, 80, [17, 15, 16]),
+        (12, 24, 80, 82, [10, 10, 10]),
+        (13, 18, 75, 90, [10, 10, 10]),
+        (14, 19, 40, 50, [10, 10, 10]),
+    ] {
+        set_outlook(&fixture, uid, "left_back", now, potential);
+        fixture.set_development(uid, age, personality);
+    }
+    fixture.set_player_column(13, "age", rusqlite::types::Null);
+    let shortlist = fixture.add_shortlist("Targets", &[10, 11, 12, 13, 14]);
+
+    for request in [
+        FUTURE,
+        SigningsRequest {
+            shortlist_id: Some(shortlist),
+            ..FUTURE
+        },
+    ] {
+        let future = signings(&fixture, request);
+        // The driven 20-year-old closes 90% of a 12-point gap, the raw 17-year-old 68% of a
+        // 30-point one. The 19-year-old is listed though Home Left Back scores higher: nobody is
+        // compared. The 24-year-old is past the save's development age limit, and an unknown
+        // age promises nothing.
+        assert_eq!(
+            outlooks(&future.recommendations),
+            [
+                (11, "left_back", 79, (68, 80)),
+                (10, "left_back", 76, (55, 85)),
+                (14, "left_back", 48, (40, 50)),
+            ]
+        );
+        assert!(future
+            .recommendations
+            .iter()
+            .all(|signing| signing.improvement == 0 && signing.other_lanes.is_empty()));
+        assert_eq!(future.total_recommendations, 3);
+        assert_eq!(future.future_max_age, Some(23));
+        // The Starting XI is still scored as it stands now.
+        assert_eq!(
+            incumbent(&future, "left_back"),
+            Some((2, 60, IncumbentSource::BestFit))
+        );
+        assert_eq!(
+            slot(&future, "left_back")
+                .best_signing
+                .as_ref()
+                .map(|signing| signing.uid),
+            Some(11)
+        );
+        let scored = score_signings(
+            &fixture.conn,
+            &GroupsSource::Uncached,
+            fixture.save_id,
+            request,
+        )
+        .expect("score signings")
+        .expect("a managed club");
+        assert_eq!(scored.recommended_uids(None), Ok(vec![11, 10, 14]));
+    }
+    assert_eq!(
+        signings(
+            &fixture,
+            SigningsRequest {
+                shortlist_id: Some(shortlist),
+                ..FUTURE
+            }
+        )
+        .candidates,
+        Some(3)
+    );
+    assert_eq!(signings(&fixture, GENERAL).future_max_age, None);
+
+    fixture
+        .conn
+        .execute(
+            "UPDATE saves SET development_max_age = 19 WHERE id = ?1",
+            [fixture.save_id],
+        )
+        .expect("lower the development age limit");
+    assert_eq!(uids(&signings(&fixture, FUTURE).recommendations), [10, 14]);
+
+    fixture.set_recruitment_scope(&[("height", "gte", json!(250))]);
+    assert!(signings(&fixture, FUTURE).recommendations.is_empty());
+    let unscoped = signings(
+        &fixture,
+        SigningsRequest {
+            recruitment_scope: false,
+            ..FUTURE
+        },
+    );
+    assert_eq!(uids(&unscoped.recommendations), [10, 14]);
+}
+
+#[test]
+fn a_future_signing_is_listed_only_in_the_slot_where_his_potential_stands_out() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(2, "Home Left Back", HOME_CLUB, "DL"),
+        player(20, "Versatile Talent", OTHER_CLUB, "DL"),
+        player(21, "Star Midfielder", OTHER_CLUB, "DM"),
+        player(22, "Good Midfielder", OTHER_CLUB, "DM"),
+    ]);
+    fixture.set_player_column(20, "positions_json", r#"{"DL": 20, "DM": 20}"#);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    for (uid, lane_id, now, potential) in [
+        (2, "left_back", 60, 60),
+        (20, "left_back", 50, 75),
+        (20, "defensive_midfielder", 52, 78),
+        (21, "defensive_midfielder", 85, 85),
+        (22, "defensive_midfielder", 80, 82),
+    ] {
+        set_outlook(&fixture, uid, lane_id, now, potential);
+    }
+    fixture.set_development(20, 18, [10, 10, 10]);
+    for uid in [21, 22] {
+        fixture.set_development(uid, 30, [10, 10, 10]);
+    }
+
+    // His 78 in midfield ranks below both midfielders' potential; his 75 at left back ranks
+    // above Home Left Back's. Left back is where he stands out, though he scores higher in
+    // midfield, and the midfielders are past the age limit.
+    let future = signings(&fixture, FUTURE);
+    assert_eq!(
+        outlooks(&future.recommendations),
+        [(20, "left_back", 70, (50, 75))]
+    );
+    assert_eq!(slot(&future, "defensive_midfielder").best_signing, None);
+    let midfield = signings(
+        &fixture,
+        SigningsRequest {
+            lane_id: Some("defensive_midfielder"),
+            ..FUTURE
+        },
+    );
+    assert!(midfield.recommendations.is_empty());
+    assert_eq!(midfield.filtered_out, 0);
+
+    // Failing left back's filters holds him back; it does not move him to midfield.
+    fixture.set_recruitment_filters("left_back", &[("height", "gte", json!(250))]);
+    let filtered = signings(&fixture, FUTURE);
+    assert!(filtered.recommendations.is_empty());
+    assert_eq!(filtered.filtered_out, 1);
+    assert_eq!(slot(&filtered, "defensive_midfielder").best_signing, None);
+}
+
+#[test]
+fn a_future_signing_counts_for_every_slot_that_trains_as_his_standout_slot() {
+    let fixture = open_with_players(&[
+        player(1, "Home Keeper", HOME_CLUB, "GK"),
+        player(30, "Young Centre Back", OTHER_CLUB, "DC"),
+    ]);
+    fixture.set_slot_score(1, "goalkeeper", 70);
+    set_outlook(&fixture, 30, "left_centre_back", 60, 80);
+    fixture.set_development(30, 19, [10, 10, 10]);
+
+    // Both centre-back slots play the same roles, so he is listed once, in the first.
+    assert_eq!(
+        outlooks(&signings(&fixture, FUTURE).recommendations),
+        [(30, "left_centre_back", 75, (60, 80))]
+    );
+    for lane_id in ["left_centre_back", "right_centre_back"] {
+        let slot_signings = signings(
+            &fixture,
+            SigningsRequest {
+                lane_id: Some(lane_id),
+                ..FUTURE
+            },
+        );
+        assert_eq!(uids(&slot_signings.recommendations), [30]);
+        assert_eq!(
+            slot(&slot_signings, lane_id)
+                .best_signing
+                .as_ref()
+                .map(|signing| signing.uid),
+            Some(30)
+        );
+    }
+
+    // Held back by the first slot's filters, he is listed in its twin.
+    fixture.set_recruitment_filters("left_centre_back", &[("height", "gte", json!(250))]);
+    assert_eq!(
+        outlooks(&signings(&fixture, FUTURE).recommendations),
+        [(30, "right_centre_back", 75, (60, 80))]
     );
 }

@@ -60,6 +60,12 @@ export type DashboardOtherLane = {
   improvement: number;
 };
 
+/** A future signing's scores in their slot, now and at their potential. */
+export type DashboardOutlook = {
+  current: number;
+  potential: number;
+};
+
 export type DashboardRecommendation = {
   uid: number;
   name: string;
@@ -82,6 +88,12 @@ export type DashboardRecommendation = {
   /** Points the score lost for the player's age; 0 at 28 or under. */
   agePenalty: number;
   otherLanes: DashboardOtherLane[];
+  /**
+   * A future signing's scores in the slot. `score` is then the score they are
+   * expected to reach, and nobody is compared: `improvement` and `agePenalty`
+   * are 0 and `otherLanes` is empty. Null for a signing who improves the XI now.
+   */
+  outlook: DashboardOutlook | null;
 };
 
 export type DashboardSignings = {
@@ -115,6 +127,11 @@ export type DashboardSignings = {
    * slots' season-stat filters ran. Always in Moneyball mode with stats.
    */
   seasonStatsApplied: boolean;
+  /**
+   * The save's development age limit in a future read: the oldest candidate
+   * it lists. Null when the signings improve the XI now.
+   */
+  futureMaxAge: number | null;
 };
 
 /** What FM holds once the recommended signings were sent to a shortlist. */
@@ -140,6 +157,12 @@ export type DashboardSigningsRequest = {
   seasonStats: boolean;
   /** Whether the save's recruitment scope holds back the candidates outside it. */
   recruitmentScope: boolean;
+  /**
+   * Whether the signings are young players ranked by the score they are
+   * expected to reach, each in the slot where their potential stands out.
+   * Only in General mode: see `signingsMode`.
+   */
+  future: boolean;
 };
 
 export type DashboardExpiringContract = {

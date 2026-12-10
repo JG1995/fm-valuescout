@@ -72,6 +72,7 @@ export function resolveDashboardSigningsIpcMock(args: unknown) {
     laneId: request.laneId ?? null,
     seasonStats: request.seasonStats,
     recruitmentScope: request.recruitmentScope,
+    future: request.future,
   });
   if (signingsError !== null) {
     throw new Error(signingsError);
@@ -98,6 +99,7 @@ export function resolveDashboardFmShortlistIpcMock(args: unknown) {
     laneId: request.laneId ?? null,
     seasonStats: request.seasonStats,
     recruitmentScope: request.recruitmentScope,
+    future: request.future,
   });
   if (fmShortlist instanceof Error) {
     throw fmShortlist;

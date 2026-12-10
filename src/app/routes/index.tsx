@@ -13,6 +13,7 @@ import {
   dashboardExpiringContractsQueryOptions,
   dashboardFirstSigningsQueryOptions,
   dashboardProspectsQueryOptions,
+  signingsMode,
 } from "@/features/dashboard/api/dashboard-query-options";
 import { DashboardGrid } from "@/features/dashboard/components/dashboard-grid";
 import {
@@ -48,6 +49,8 @@ type DashboardSearch = {
   stats?: false;
   /** Turns the save's recruitment scope off for the signings, as in Search; absent keeps it on. */
   scopeOff?: true;
+  /** Shows future signings in place of those who improve the XI now. */
+  future?: true;
 };
 
 export const Route = createFileRoute("/")({
@@ -61,11 +64,15 @@ export const Route = createFileRoute("/")({
     ...(search.scopeOff === true || search.scopeOff === "true"
       ? { scopeOff: true as const }
       : {}),
+    ...(search.future === true || search.future === "true"
+      ? { future: true as const }
+      : {}),
   }),
   loaderDeps: ({ search }) => ({
     mode: search.mode,
     stats: search.stats,
     scopeOff: search.scopeOff,
+    future: search.future,
   }),
   // Waits for the fast reads the header and the panels' context need, and
   // starts the panel reads without waiting: the signings read can take
@@ -82,14 +89,17 @@ export const Route = createFileRoute("/")({
     if (!context || managedClub.status !== "available") {
       return;
     }
-    const mode =
-      deps.mode ?? useMoneyballPreferences.getState().defaultAnalysisView;
+    const future = deps.future === true;
     warmQuery(
       queryClient,
       dashboardFirstSigningsQueryOptions(context, {
-        mode,
+        mode: signingsMode(
+          deps.mode ?? useMoneyballPreferences.getState().defaultAnalysisView,
+          future,
+        ),
         seasonStats: deps.stats !== false,
         recruitmentScope: deps.scopeOff !== true,
+        future,
       }),
     );
     warmQuery(queryClient, dashboardProspectsQueryOptions(context));
@@ -293,6 +303,14 @@ function DashboardPage() {
               replace: true,
             });
           }}
+          future={search.future === true}
+          onFutureChange={(future) =>
+            void navigate({
+              search: ({ future: _future, ...previous }) =>
+                future ? { ...previous, future: true as const } : previous,
+              replace: true,
+            })
+          }
           seasonStats={search.stats !== false}
           onSeasonStatsChange={(on) =>
             void navigate({

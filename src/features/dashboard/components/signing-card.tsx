@@ -4,6 +4,7 @@ import { formatCount, formatMoney, formatShortDate } from "@/utils/format";
 import type {
   DashboardGraphics,
   DashboardLineupSlot,
+  DashboardOutlook,
   DashboardRecommendation,
   DashboardScoreMode,
 } from "../types/dashboard";
@@ -167,6 +168,76 @@ export function SigningCard({
             variant="card"
             score={recommendation.score}
             roleName={`${recommendation.name} at ${label.compact}`}
+          />
+        </span>
+      </p>
+    </PlayerCard>
+  );
+}
+
+/**
+ * One future signing: who, for the slot where their potential stands out, and
+ * the score they are expected to reach there, over their score now and at
+ * their potential.
+ */
+export function FutureSigningCard({
+  recommendation,
+  outlook,
+  slots,
+  graphics,
+}: {
+  recommendation: DashboardRecommendation;
+  outlook: DashboardOutlook;
+  slots: ReadonlyMap<string, DashboardLineupSlot>;
+  graphics: DashboardGraphics;
+}) {
+  const slot = slots.get(recommendation.laneId);
+  if (!slot) return null;
+  const label = slotLabel(slot);
+  const at = `at ${label.compact}`;
+  return (
+    <PlayerCard
+      uid={recommendation.uid}
+      name={recommendation.name}
+      view="general"
+      portrait={graphics.portrait(recommendation.uid, recommendation.name)}
+      details={
+        <SigningDetails
+          recommendation={recommendation}
+          mode="general"
+          graphics={graphics}
+        />
+      }
+      metricLabel="Expected"
+      metric={
+        <ScoreBadge
+          variant="hero"
+          className="size-auto!"
+          score={recommendation.score}
+          roleName={`${recommendation.name} expected ${at}`}
+        />
+      }
+    >
+      <CardSlotLine
+        placement={label.compact}
+        context={slotContext(slot)}
+        title={label.full}
+      />
+      <p className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-body-sm text-on-surface-variant">
+          Now
+          <ScoreBadge
+            variant="card"
+            score={outlook.current}
+            roleName={`${recommendation.name} now ${at}`}
+          />
+        </span>
+        <span className="flex items-center gap-1.5 text-body-sm text-on-surface-variant">
+          Potential
+          <ScoreBadge
+            variant="card"
+            score={outlook.potential}
+            roleName={`${recommendation.name} potential ${at}`}
           />
         </span>
       </p>

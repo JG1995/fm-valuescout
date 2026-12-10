@@ -20,18 +20,21 @@ use crate::features::moneyball::kept_stats::{
 };
 use crate::features::moneyball::league_strength::LeagueAdjustment;
 use crate::features::moneyball::role_catalog::definition_for_attribute_role;
+use crate::features::planner::development::{load_settings, same_training};
 use crate::features::planner::fit::{
     custom_metrics_lane_score, lane_statistic_keys, moneyball_roles_lane_score, slot_group,
-    tactic_adjusted_score,
+    tactic_adjusted_score, PositionRule,
 };
 use crate::features::planner::optimizer::{allocate_lanes, OptimizerCandidate};
+use crate::features::planner::outlook::{expected_score, Development};
 use crate::features::planner::recruitment_scope::scope_rules;
+use crate::features::planner::standout::{slot_rankings, SlotRankings};
 use crate::features::planner::tactic::{
     base_position, default_tactic, read_tactic, PlannerTactic, TacticLane,
 };
 use crate::features::player_metrics::compact::{
-    assert_read_models_complete, player_current_column, player_metrics_join, PLAYER_METRICS_ALIAS,
-    SCORE_MODEL_VERSION,
+    assert_read_models_complete, player_current_column, player_metrics_join,
+    player_potential_column, PLAYER_METRICS_ALIAS, SCORE_MODEL_VERSION,
 };
 use crate::features::search::filter::FilterRule;
 use crate::features::search::realistic_signing;
@@ -135,6 +138,20 @@ pub(crate) struct Recommendation {
     pub(crate) age_penalty: u8,
     /// Further slots the player would improve, best first.
     pub(crate) other_lanes: Vec<OtherLane>,
+    /// A future signing's scores in the slot. `score` is then the score he is expected to
+    /// reach, and he is compared with nobody: `improvement` and `age_penalty` are zero and
+    /// `other_lanes` is empty.
+    pub(crate) outlook: Option<Outlook>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Outlook {
+    /// His score in the slot now.
+    pub(crate) current: u8,
+    /// His score in the slot at his potential.
+    pub(crate) potential: u8,
+    /// The score he is expected to reach, in tenths of a point, which ranks future signings.
+    expected_tenths: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +178,8 @@ pub(crate) struct Signings {
     /// Whether season stats applied: candidates needed `MIN_SEASON_MINUTES` minutes and the
     /// slots' season-stat filters ran. Always in Moneyball mode when the snapshot has them.
     pub(crate) season_stats_applied: bool,
+    /// The save's development age limit in a future read: the oldest candidate it lists.
+    pub(crate) future_max_age: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -174,6 +193,10 @@ pub(crate) struct SigningsRequest<'a> {
     pub(crate) season_stats: bool,
     /// Whether the save's recruitment scope holds back the candidates outside it.
     pub(crate) recruitment_scope: bool,
+    /// Whether young candidates are ranked by the score they are expected to reach, each in his
+    /// standout slot, instead of by how much they would improve the XI now. A request for it is
+    /// in General mode: potential comes from attributes, and statistics have no projection.
+    pub(crate) future: bool,
 }
 
 struct ScoredPlayer {
@@ -195,6 +218,27 @@ struct ScoredPlayer {
     lane_allowed: Vec<bool>,
     /// Whether season stats applied and the player has under `MIN_SEASON_MINUTES` minutes.
     under_minimum_minutes: bool,
+    /// Where a candidate of a future read is heading; `None` otherwise.
+    future: Option<FutureFit>,
+}
+
+/// What a future read needs to list a young candidate: the oldest age it lists, and the save's
+/// slot rankings that choose his standout slot.
+struct FutureBasis {
+    max_age: i64,
+    rankings: Arc<SlotRankings>,
+}
+
+/// Where a young candidate of a future read is heading.
+struct FutureFit {
+    /// His score in each slot at his potential, in lane order: his score now where he has no
+    /// potential score.
+    potential_scores: Vec<Option<u8>>,
+    /// The age and personality that decide how much of his potential he is expected to reach.
+    development: Development,
+    /// The slot where his potential ranks highest against every player in the save who can
+    /// play it; `None` when he can play no slot.
+    standout: Option<usize>,
 }
 
 /// One player's row of the candidate query, read before he is scored.
@@ -209,6 +253,10 @@ struct CandidateRow {
     positions_json: String,
     /// General mode: the two role scores of each slot, in lane order.
     role_scores: Vec<Option<u8>>,
+    /// A future read: the two potential role scores of each slot, in lane order.
+    potential_role_scores: Vec<Option<u8>>,
+    /// A future read: his age and personality.
+    development: Option<Development>,
     /// The minutes of his statistics row, when the query reads them.
     minutes: Option<i64>,
     /// The statistics the request scores or ranks, when the query reads them and he has a
@@ -261,6 +309,8 @@ pub(crate) struct ScoredSignings {
     candidates: Vec<ScoredPlayer>,
     /// `Signings::candidates`.
     candidate_count: Option<usize>,
+    /// `Signings::future_max_age`.
+    future_max_age: Option<i64>,
 }
 
 /// The active save's starting XI and recommended signings for the request, scored once per data
@@ -288,8 +338,12 @@ pub(crate) fn scored_signings(
     request: SigningsRequest<'_>,
 ) -> Result<Arc<Option<ScoredSignings>>, String> {
     let key = format!(
-        "{:?}|{:?}|{}|{}",
-        request.mode, request.shortlist_id, request.season_stats, request.recruitment_scope
+        "{:?}|{:?}|{}|{}|{}",
+        request.mode,
+        request.shortlist_id,
+        request.season_stats,
+        request.recruitment_scope,
+        request.future
     );
     cache.get_or_compute(&key, db.generation(), || {
         let conn = db.read()?;
@@ -326,6 +380,17 @@ pub(crate) fn score_signings(
         return Ok(None);
     };
     let tactic = read_tactic(conn, save_id)?;
+    let future = if request.future {
+        // Potential scores are complete only with the projection model.
+        assert_read_models_complete(conn, snapshot_id, true, true)?;
+        Some(FutureBasis {
+            max_age: load_settings(conn, save_id)?.max_age,
+            // A signing is listed only in a slot he can play, so he ranks among those who can.
+            rankings: slot_rankings(conn, snapshot_id, &tactic, PositionRule::Familiarity)?,
+        })
+    } else {
+        None
+    };
     let recruitment_scope = if request.recruitment_scope {
         scope_rules(conn, save_id)?
     } else {
@@ -394,7 +459,7 @@ pub(crate) fn score_signings(
             sources.push(source(kept.snapshot_id, Some(kept.stats_date))?);
         }
     }
-    let load = |scope| {
+    let load = |scope, future| {
         load_players(
             conn,
             save_id,
@@ -405,9 +470,10 @@ pub(crate) fn score_signings(
             mode,
             season_stats,
             &sources,
+            future,
         )
     };
-    let club = load(PlayerScope::Club)?;
+    let club = load(PlayerScope::Club, None)?;
     let lineup = starting_lineup(&tactic, &club, &first_string_assignments(conn, save_id)?);
     let incumbent_scores = lineup
         .incumbents
@@ -421,16 +487,28 @@ pub(crate) fn score_signings(
         Some(shortlist_id) => PlayerScope::Shortlist(shortlist_id),
         None => PlayerScope::RealisticSignings(&incumbent_scores),
     };
-    let mut candidates = load(scope)?;
+    let future_max_age = future.as_ref().map(|basis| basis.max_age);
+    let mut candidates = load(scope, future.as_ref())?;
     let candidate_count = match request.shortlist_id {
         Some(_) => Some(candidates.len()),
         None if !candidates.is_empty() => None,
-        None if has_realistic_signings(conn, save_id, snapshot_id, mode, &sources)? => None,
+        None if has_realistic_signings(
+            conn,
+            save_id,
+            snapshot_id,
+            mode,
+            &sources,
+            future_max_age,
+        )? =>
+        {
+            None
+        }
         None => Some(0),
     };
-    candidates.retain(|player| {
-        (0..tactic.lanes.len())
-            .any(|lane_index| improvement(player, &incumbent_scores, lane_index).is_some())
+    candidates.retain(|player| match &player.future {
+        Some(fit) => fit.standout.is_some(),
+        None => (0..tactic.lanes.len())
+            .any(|lane_index| improvement(player, &incumbent_scores, lane_index).is_some()),
     });
 
     Ok(Some(ScoredSignings {
@@ -444,6 +522,7 @@ pub(crate) fn score_signings(
         incumbent_scores,
         candidates,
         candidate_count,
+        future_max_age,
     }))
 }
 
@@ -460,16 +539,54 @@ impl ScoredSignings {
             .transpose()
     }
 
+    /// The candidate's recommendation among the considered slots, or `None` when he has none.
+    fn recommendation(
+        &self,
+        player: &ScoredPlayer,
+        lane_filter: Option<usize>,
+    ) -> Option<Recommendation> {
+        match &player.future {
+            Some(fit) => recommend_future(player, fit, &self.tactic, lane_filter),
+            None => recommend(player, &self.tactic, &self.incumbent_scores, lane_filter),
+        }
+    }
+
+    /// The considered slots the candidate is up for, before their recruitment filters: the
+    /// ones he would improve, or in a future read his `future_lanes`.
+    fn candidate_lanes(&self, player: &ScoredPlayer, lane_filter: Option<usize>) -> Vec<usize> {
+        let considered =
+            |lane_index: &usize| lane_filter.map_or(true, |filter| filter == *lane_index);
+        match &player.future {
+            Some(fit) => future_lanes(player, fit, &self.tactic)
+                .filter(considered)
+                .collect(),
+            None => (0..self.tactic.lanes.len())
+                .filter(considered)
+                .filter(|&lane_index| {
+                    improvement(player, &self.incumbent_scores, lane_index).is_some()
+                })
+                .collect(),
+        }
+    }
+
+    /// How a ranking orders its recommendations: by expected score in a future read, otherwise
+    /// by improvement.
+    fn order(&self) -> fn(&Recommendation, &Recommendation) -> Ordering {
+        if self.future_max_age.is_some() {
+            by_outlook
+        } else {
+            by_improvement
+        }
+    }
+
     /// Every recommended signing for one slot or for every slot, best first.
     fn ranked(&self, lane_filter: Option<usize>) -> Vec<Recommendation> {
         let mut recommendations = self
             .candidates
             .iter()
-            .filter_map(|player| {
-                recommend(player, &self.tactic, &self.incumbent_scores, lane_filter)
-            })
+            .filter_map(|player| self.recommendation(player, lane_filter))
             .collect::<Vec<_>>();
-        recommendations.sort_by(by_improvement);
+        recommendations.sort_by(self.order());
         recommendations
     }
 
@@ -490,7 +607,6 @@ impl ScoredSignings {
             tactic,
             club,
             lineup,
-            incumbent_scores,
             candidates,
             ..
         } = self;
@@ -499,14 +615,11 @@ impl ScoredSignings {
         let held_back = candidates
             .iter()
             .filter(|player| {
-                let mut improving = (0..tactic.lanes.len())
-                    .filter(|&lane_index| lane_filter.map_or(true, |filter| filter == lane_index))
-                    .filter(|&lane_index| {
-                        improvement(player, incumbent_scores, lane_index).is_some()
-                    })
-                    .peekable();
-                improving.peek().is_some()
-                    && improving.all(|lane_index| !player.lane_allowed[lane_index])
+                let lanes = self.candidate_lanes(player, lane_filter);
+                !lanes.is_empty()
+                    && lanes
+                        .iter()
+                        .all(|&lane_index| !player.lane_allowed[lane_index])
             })
             .collect::<Vec<_>>();
         let filtered_out = held_back.len();
@@ -531,10 +644,8 @@ impl ScoredSignings {
                 unscored_planner_player: lineup.unscored_planner_players[lane_index].clone(),
                 best_signing: candidates
                     .iter()
-                    .filter_map(|player| {
-                        recommend(player, tactic, incumbent_scores, Some(lane_index))
-                    })
-                    .min_by(by_improvement),
+                    .filter_map(|player| self.recommendation(player, Some(lane_index)))
+                    .min_by(self.order()),
             })
             .collect();
 
@@ -549,8 +660,22 @@ impl ScoredSignings {
             under_minimum_minutes,
             season_stats_available: self.season_stats_available,
             season_stats_applied: self.season_stats_applied,
+            future_max_age: self.future_max_age,
         })
     }
+}
+
+/// Orders the higher expected score first, then the higher potential, then by name.
+fn by_outlook(left: &Recommendation, right: &Recommendation) -> Ordering {
+    let rank = |recommendation: &Recommendation| {
+        recommendation
+            .outlook
+            .map(|outlook| (outlook.expected_tenths, outlook.potential))
+    };
+    rank(right)
+        .cmp(&rank(left))
+        .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        .then_with(|| left.uid.cmp(&right.uid))
 }
 
 /// Orders the larger improvement first, then the higher score, then by name.
@@ -644,15 +769,18 @@ fn kept_snapshot_ids(sources: &[StatsSource]) -> Vec<i64> {
         .collect()
 }
 
-/// The tactic's role score columns, two for each slot in lane order.
-fn role_score_columns(tactic: &PlannerTactic) -> Result<Vec<String>, String> {
+/// The tactic's role score columns, two for each slot in lane order: the scores now, or with
+/// `potential` the scores at potential.
+fn role_score_columns(tactic: &PlannerTactic, potential: bool) -> Result<Vec<String>, String> {
     let mut columns = Vec::with_capacity(tactic.lanes.len() * 2);
     for lane in &tactic.lanes {
         for role_id in [&lane.ip_role_id, &lane.oop_role_id] {
-            columns.push(format!(
-                "{PLAYER_METRICS_ALIAS}.{}",
-                player_current_column(role_id)?
-            ));
+            let column = if potential {
+                player_potential_column(role_id)?
+            } else {
+                player_current_column(role_id)?.to_string()
+            };
+            columns.push(format!("{PLAYER_METRICS_ALIAS}.{column}"));
         }
     }
     Ok(columns)
@@ -679,13 +807,15 @@ fn could_improve_sql(role_score_columns: &[String], incumbent_scores: &[Option<u
     format!("({})", better.join(" OR "))
 }
 
-/// Whether the club has any realistic signing to compare, whatever the slots' incumbents.
+/// Whether the club has any realistic signing to compare, whatever the slots' incumbents: in a
+/// future read, one aged up to `max_age`.
 fn has_realistic_signings(
     conn: &Connection,
     save_id: i64,
     snapshot_id: i64,
     mode: ScoreMode,
     sources: &[StatsSource],
+    max_age: Option<i64>,
 ) -> Result<bool, String> {
     let (join, comparable) = match mode {
         ScoreMode::General => (String::new(), "1"),
@@ -698,10 +828,11 @@ fn has_realistic_signings(
         &format!(
             "SELECT EXISTS(
                  SELECT 1 FROM players{join}
-                 WHERE players.snapshot_id = ?1 AND {comparable} AND {} AND {}
+                 WHERE players.snapshot_id = ?1 AND {comparable} AND {} AND {}{}
              )",
             realistic_signing::clause(true),
-            outside_managed_club_sql()
+            outside_managed_club_sql(),
+            max_age.map_or(String::new(), young_enough_sql)
         ),
         [snapshot_id, save_id],
         |row| row.get(0),
@@ -709,11 +840,18 @@ fn has_realistic_signings(
     .map_err(|error| error.to_string())
 }
 
+/// SQL that is true for a `players` row aged up to `max_age`, as a future read lists. An unknown
+/// age promises nothing, so it is false for that row.
+fn young_enough_sql(max_age: i64) -> String {
+    format!(" AND players.age <= {max_age}")
+}
+
 /// Reads the scope's players with their score in every tactic slot. Every statement binds
 /// the snapshot as `?1`, where the realistic-signing rule reads it, and the save as `?2`.
 /// With `season_stats`, a candidate needs `MIN_SEASON_MINUTES` minutes and the slots'
 /// season-stat filters run; without it they are left out. Each player's statistics come from
-/// one of `sources`, whose rankings Moneyball scores and percentile filters read.
+/// one of `sources`, whose rankings Moneyball scores and percentile filters read. A `future`
+/// read, in General mode, lists only candidates young enough and adds where each is heading.
 #[allow(clippy::too_many_arguments)]
 fn load_players(
     conn: &Connection,
@@ -725,17 +863,33 @@ fn load_players(
     mode: ScoreMode,
     season_stats: bool,
     sources: &[StatsSource],
+    future: Option<&FutureBasis>,
 ) -> Result<Vec<ScoredPlayer>, String> {
     let kept_snapshot_ids = kept_snapshot_ids(sources);
     let stats_join = stats_join_sql("players", &kept_snapshot_ids);
+    let lane_count = tactic.lanes.len();
+    // A future read adds each slot's potential role scores and the player's development.
+    let mut future_columns = Vec::new();
+    if future.is_some() {
+        future_columns.extend(role_score_columns(tactic, true)?);
+        future_columns.push(Development::columns("players"));
+    }
     let role_score_columns = match mode {
-        ScoreMode::General => role_score_columns(tactic)?,
+        ScoreMode::General => role_score_columns(tactic, false)?,
         ScoreMode::Moneyball => Vec::new(),
     };
     let (score_columns, mut from_sql) = match mode {
         ScoreMode::General => (
-            role_score_columns.join(", "),
-            format!("players{}", player_metrics_join("players", true, false)),
+            role_score_columns
+                .iter()
+                .chain(&future_columns)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            format!(
+                "players{}",
+                player_metrics_join("players", true, future.is_some())
+            ),
         ),
         ScoreMode::Moneyball => (
             format!("moneyball.minutes, {STATS_DIVISION_SQL}, moneyball.snapshot_id"),
@@ -763,6 +917,9 @@ fn load_players(
             // scores first and a player's row only once those scores can be compared. SQLite
             // keeps a CROSS JOIN's order.
             let comparable = match mode {
+                // A future read compares nobody, so no score keeps a young player out: the
+                // age limit narrows the read instead.
+                ScoreMode::General if future.is_some() => "1".to_string(),
                 ScoreMode::General => {
                     from_sql = format!(
                         "player_role_metrics {PLAYER_METRICS_ALIAS}
@@ -813,6 +970,10 @@ fn load_players(
             )
         }
     };
+    let scope_sql = match future {
+        Some(basis) => format!("{scope_sql}{}", young_enough_sql(basis.max_age)),
+        None => scope_sql,
+    };
     let candidates = !matches!(scope, PlayerScope::Club);
     let filters = if candidates {
         SlotFilters::load(
@@ -825,8 +986,11 @@ fn load_players(
         None
     };
     let applies_minimum = candidates && season_stats;
-    let lane_count = tactic.lanes.len();
+    // The potential role scores and the development follow the role scores.
+    let first_potential_column = 8 + lane_count * 2;
+    let first_development_column = first_potential_column + lane_count * 2;
     let first_filter_column = 8 + match mode {
+        ScoreMode::General if future.is_some() => lane_count * 4 + Development::COLUMN_COUNT,
         ScoreMode::General => lane_count * 2,
         ScoreMode::Moneyball => 3,
     };
@@ -921,11 +1085,20 @@ fn load_players(
             foot: row.get(6)?,
             positions_json: row.get(7)?,
             role_scores: match mode {
-                ScoreMode::General => (8..first_filter_column)
+                ScoreMode::General => (8..first_potential_column)
                     .map(|column| row.get(column))
                     .collect::<rusqlite::Result<_>>()?,
                 ScoreMode::Moneyball => Vec::new(),
             },
+            potential_role_scores: match future {
+                Some(_) => (first_potential_column..first_development_column)
+                    .map(|column| row.get(column))
+                    .collect::<rusqlite::Result<_>>()?,
+                None => Vec::new(),
+            },
+            development: future
+                .map(|_| Development::from_row(row, first_development_column))
+                .transpose()?,
             minutes: optional(row, minutes_column)?,
             statistics: source_id
                 .filter(|_| statistics.len() > 0)
@@ -950,7 +1123,7 @@ fn load_players(
         let positions = serde_json::from_str::<BTreeMap<String, Option<i64>>>(&row.positions_json)
             .map_err(|error| error.to_string())?;
         let statistics = row.statistics;
-        let lane_scores = match mode {
+        let lane_scores: Vec<Option<u8>> = match mode {
             ScoreMode::General => tactic
                 .lanes
                 .iter()
@@ -998,6 +1171,35 @@ fn load_players(
                     .collect()
             }
         };
+        let future = future.zip(row.development).map(|(basis, development)| {
+            let potential_scores = tactic
+                .lanes
+                .iter()
+                .zip(row.potential_role_scores.chunks(2))
+                .zip(&lane_scores)
+                .map(|((lane, roles), current)| {
+                    tactic_adjusted_score(
+                        roles[0],
+                        roles[1],
+                        lane.ip_weight,
+                        &row.foot,
+                        &positions,
+                        lane,
+                    )
+                    .or(*current)
+                })
+                .collect::<Vec<_>>();
+            let outlooks = lane_scores
+                .iter()
+                .zip(&potential_scores)
+                .map(|(current, potential)| current.zip(*potential))
+                .collect::<Vec<_>>();
+            FutureFit {
+                standout: basis.rankings.development_lane(&outlooks),
+                potential_scores,
+                development,
+            }
+        });
         let under_minimum_minutes =
             applies_minimum && row.minutes.unwrap_or(0) < MIN_SEASON_MINUTES;
         let lane_allowed = match (&filters, &row.sql_passes) {
@@ -1030,6 +1232,7 @@ fn load_players(
             },
             lane_allowed,
             under_minimum_minutes,
+            future,
         })
     };
     let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
@@ -1179,16 +1382,6 @@ fn recommend(
     fits.sort_by_key(|&(_, score, improvement)| Reverse((improvement, score)));
     let &(lane_index, score, improvement) = fits.first()?;
     Some(Recommendation {
-        uid: player.uid,
-        name: player.name.clone(),
-        age: player.age,
-        club: player.club.clone(),
-        club_uid: player.club_uid,
-        market_value_gbp: player.market_value_gbp,
-        minutes: player.minutes,
-        borrowed_stats_date: player.borrowed_stats_date.clone(),
-        lane_id: tactic.lanes[lane_index].lane_id.clone(),
-        score,
         improvement,
         age_penalty: player.age_penalty,
         other_lanes: fits
@@ -1200,5 +1393,69 @@ fn recommend(
                 improvement,
             })
             .collect(),
+        ..unrated_recommendation(player, &tactic.lanes[lane_index], score)
     })
+}
+
+/// The slots a future read can list the young candidate in: his standout slot, then the slots
+/// he can play that train the same, in lane order.
+fn future_lanes<'a>(
+    player: &'a ScoredPlayer,
+    fit: &FutureFit,
+    tactic: &'a PlannerTactic,
+) -> impl Iterator<Item = usize> + 'a {
+    let standout = fit.standout;
+    let twins = (0..tactic.lanes.len()).filter(move |&lane_index| {
+        standout.is_some_and(|standout| {
+            lane_index != standout
+                && player.lane_scores[lane_index].is_some()
+                && same_training(&tactic.lanes[lane_index], &tactic.lanes[standout])
+        })
+    });
+    standout.into_iter().chain(twins)
+}
+
+/// The young candidate's recommendation in a future read: the first of his `future_lanes`
+/// among the considered slots whose recruitment filters he passes, scored by the score he is
+/// expected to reach there. `None` when he passes none of them.
+fn recommend_future(
+    player: &ScoredPlayer,
+    fit: &FutureFit,
+    tactic: &PlannerTactic,
+    lane_filter: Option<usize>,
+) -> Option<Recommendation> {
+    let lane_index = future_lanes(player, fit, tactic)
+        .filter(|&lane_index| lane_filter.map_or(true, |filter| filter == lane_index))
+        .find(|&lane_index| player.lane_allowed[lane_index])?;
+    let current = player.lane_scores[lane_index]?;
+    let potential = fit.potential_scores[lane_index].unwrap_or(current);
+    let expected = expected_score(current, potential, &fit.development);
+    Some(Recommendation {
+        outlook: Some(Outlook {
+            current,
+            potential,
+            expected_tenths: (expected * 10.0).round() as u16,
+        }),
+        ..unrated_recommendation(player, &tactic.lanes[lane_index], expected.round() as u8)
+    })
+}
+
+/// The player's recommendation for `lane` with `score`, compared with nobody.
+fn unrated_recommendation(player: &ScoredPlayer, lane: &TacticLane, score: u8) -> Recommendation {
+    Recommendation {
+        uid: player.uid,
+        name: player.name.clone(),
+        age: player.age,
+        club: player.club.clone(),
+        club_uid: player.club_uid,
+        market_value_gbp: player.market_value_gbp,
+        minutes: player.minutes,
+        borrowed_stats_date: player.borrowed_stats_date.clone(),
+        lane_id: lane.lane_id.clone(),
+        score,
+        improvement: 0,
+        age_penalty: 0,
+        other_lanes: Vec::new(),
+        outlook: None,
+    }
 }

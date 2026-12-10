@@ -17,7 +17,10 @@ import { selectClasses } from "@/components/ui/field/field-styles";
 import { Panel } from "@/components/ui/panel/panel";
 import { cn } from "@/utils/cn";
 import { formatCount } from "@/utils/format";
-import { dashboardSigningsQueryOptions } from "../api/dashboard-query-options";
+import {
+  dashboardSigningsQueryOptions,
+  signingsMode,
+} from "../api/dashboard-query-options";
 import { sendSigningsToFm } from "../api/send-signings-to-fm";
 import type {
   DashboardContext,
@@ -38,6 +41,7 @@ import {
   dashboardPanelContentClass,
 } from "./dashboard-grid";
 import { CardPanelSkeleton, StartingXiSkeleton } from "./dashboard-skeletons";
+import { FutureToggle } from "./future-toggle";
 import {
   aboveExpandClass,
   expandablePanelClass,
@@ -46,7 +50,7 @@ import {
 import { cardGridMinHeightClass, PLAYER_CARD_MIN } from "./player-card";
 import { ScoreModeToggle } from "./score-mode-toggle";
 import { SeasonStatsToggle } from "./season-stats-toggle";
-import { SigningCard } from "./signing-card";
+import { FutureSigningCard, SigningCard } from "./signing-card";
 import { SlotSigningsModal } from "./slot-signings-modal";
 import { StartingXiList } from "./starting-xi-list";
 
@@ -130,9 +134,32 @@ function heldBackParts(
 }
 
 /**
- * The line over the cards: how many compared players would improve the XI or
- * the selected slot, what was held back, and a link to the filters that did it.
- * The Candidates select beside it names who is compared.
+ * How many signings the ranking holds: those who would improve the XI or the
+ * selected slot or, in a future read, the young players listed there.
+ */
+function rankingPhrase(
+  signings: DashboardSignings,
+  selectedSlot: DashboardLineupSlot | undefined,
+) {
+  const total = formatCount(signings.totalRecommendations);
+  const slot = selectedSlot ? slotLabel(selectedSlot).compact : null;
+  if (signings.futureMaxAge !== null) {
+    return slot === null
+      ? `${total} aged ${signings.futureMaxAge} or younger`
+      : `${total} for ${slot}`;
+  }
+  if (slot !== null) {
+    return `${total} would improve ${slot}`;
+  }
+  return signings.candidates === null
+    ? `${total} would improve your XI`
+    : `${total} of ${formatCount(signings.candidates)} would improve your XI`;
+}
+
+/**
+ * The line over the cards: how many signings the ranking holds, what was held
+ * back, and a link to the filters that did it. The Candidates select beside it
+ * names who is compared.
  */
 function SigningsStatus({
   signings,
@@ -145,7 +172,6 @@ function SigningsStatus({
   refreshing: boolean;
   describeFilter: (filter: DashboardRecruitmentFilter) => string;
 }) {
-  const total = formatCount(signings.totalRecommendations);
   const filters = selectedSlot
     ? selectedSlot.recruitmentFilters
     : signings.slots.flatMap((slot) => slot.recruitmentFilters);
@@ -159,11 +185,7 @@ function SigningsStatus({
   return (
     <p className={cardPanelSummaryClass} role="status">
       {[
-        selectedSlot
-          ? `${total} would improve ${slotLabel(selectedSlot).compact}`
-          : signings.candidates === null
-            ? `${total} would improve your XI`
-            : `${total} of ${formatCount(signings.candidates)} would improve your XI`,
+        rankingPhrase(signings, selectedSlot),
         ...heldBackParts(signings, filters, selectedSlot, describeFilter),
       ].join(" · ")}
       {filters.length > 0 ? (
@@ -265,6 +287,26 @@ function SigningsEmptyState({
       </EmptyState>
     );
   }
+  const maxAge = signings.futureMaxAge;
+  if (maxAge !== null && signings.candidates === 0) {
+    return (
+      <EmptyState
+        icon={shortlisted ? ListPlus : UserRoundSearch}
+        title={`No ${shortlisted ? "shortlisted players" : "realistic signings"} aged ${maxAge} or younger`}
+        action={
+          <Link
+            to="/my-club"
+            search={{ view: "training" }}
+            className={cn(linkButtonClass, "mt-2")}
+          >
+            Open Training
+          </Link>
+        }
+      >
+        The age limit is your development age limit on the Training page.
+      </EmptyState>
+    );
+  }
   if (signings.candidates === 0) {
     return shortlisted ? (
       <EmptyState icon={ListPlus} title="No shortlisted players to compare">
@@ -322,8 +364,25 @@ function SigningsEmptyState({
           </div>
         }
       >
-        {plural(signings.filteredOut, candidateNoun)} would improve it but{" "}
+        {plural(signings.filteredOut, candidateNoun)}{" "}
+        {maxAge === null ? "would improve it" : "stand out there"} but{" "}
         {heldBackReason(signings)}.
+      </EmptyState>
+    );
+  }
+  if (selectedSlot !== null && maxAge !== null) {
+    return (
+      <EmptyState
+        icon={UserRoundCheck}
+        title={`No ${candidateNoun} stands out at ${selectedSlot}`}
+        action={
+          <Button variant="secondary" className="mt-2" onClick={onClearSlot}>
+            Show all slots
+          </Button>
+        }
+      >
+        Each player aged {maxAge} or younger is listed only in the slot where
+        their potential stands out.
       </EmptyState>
     );
   }
@@ -346,16 +405,29 @@ function SigningsEmptyState({
     return (
       <EmptyState
         icon={UserRoundCheck}
-        title={`No ${candidateNoun} improves your XI within your requirements`}
+        title={
+          maxAge === null
+            ? `No ${candidateNoun} improves your XI within your requirements`
+            : `No ${candidateNoun} aged ${maxAge} or younger passes your requirements`
+        }
         action={
           seasonStatsOff ? (
             <div className="flex justify-center pt-2">{seasonStatsOff}</div>
           ) : undefined
         }
       >
-        {plural(signings.filteredOut, candidateNoun)} would improve a slot but{" "}
+        {plural(signings.filteredOut, candidateNoun)}{" "}
+        {maxAge === null ? "would improve a slot" : "stand out in a slot"} but{" "}
         {heldBackReason(signings)}.
       </EmptyState>
+    );
+  }
+  if (maxAge !== null) {
+    return (
+      <EmptyState
+        icon={UserRoundCheck}
+        title={`No ${candidateNoun} aged ${maxAge} or younger can play a slot in your tactic`}
+      />
     );
   }
   return (
@@ -377,7 +449,8 @@ function sameRequest(
     left.shortlistId === right.shortlistId &&
     left.laneId === right.laneId &&
     left.seasonStats === right.seasonStats &&
-    left.recruitmentScope === right.recruitmentScope
+    left.recruitmentScope === right.recruitmentScope &&
+    left.future === right.future
   );
 }
 
@@ -430,6 +503,8 @@ export function SigningsWorkspace({
   context,
   mode,
   onModeChange,
+  future,
+  onFutureChange,
   shortlists,
   graphics,
   describeRecruitmentFilter,
@@ -439,8 +514,15 @@ export function SigningsWorkspace({
   recruitmentScope,
 }: {
   context: DashboardContext;
+  /** The chosen score mode, which future signings set aside for General. */
   mode: DashboardScoreMode;
   onModeChange: (mode: DashboardScoreMode) => void;
+  /**
+   * Whether the signings are young players ranked by the score they are
+   * expected to reach, rather than those who improve the XI now.
+   */
+  future: boolean;
+  onFutureChange: (future: boolean) => void;
   /** Whether General mode applies season stats; Moneyball mode always does. */
   seasonStats: boolean;
   onSeasonStatsChange: (seasonStats: boolean) => void;
@@ -462,12 +544,15 @@ export function SigningsWorkspace({
   const shortlist = shortlists.find(({ id }) => id === chosenShortlistId);
   const shortlistId = shortlist?.id ?? null;
   const candidateNoun = shortlist ? "shortlisted player" : "realistic signing";
+  // Every score on the dashboard follows the mode the read uses.
+  const scoreMode = signingsMode(mode, future);
   const request: DashboardSigningsRequest = {
-    mode,
+    mode: scoreMode,
     shortlistId,
     laneId,
     seasonStats,
     recruitmentScope,
+    future,
   };
   const query = useQuery(dashboardSigningsQueryOptions(context, request));
   const signings = query.data ?? null;
@@ -525,9 +610,14 @@ export function SigningsWorkspace({
           </select>
         ) : null}
         {scopeControl}
-        <ScoreModeToggle mode={mode} onChange={onModeChange} />
+        <FutureToggle future={future} onChange={onFutureChange} />
+        <ScoreModeToggle
+          mode={scoreMode}
+          onChange={onModeChange}
+          locked={future}
+        />
         <SeasonStatsToggle
-          mode={mode}
+          mode={scoreMode}
           checked={seasonStats}
           available={signings?.seasonStatsAvailable}
           minimumMinutes={signings?.minimumMinutes}
@@ -634,7 +724,7 @@ export function SigningsWorkspace({
           >
             <SigningsEmptyState
               signings={signings}
-              mode={mode}
+              mode={scoreMode}
               shortlisted={shortlist !== undefined}
               candidateNoun={candidateNoun}
               selectedSlot={selectedSlotName}
@@ -669,14 +759,23 @@ export function SigningsWorkspace({
                 className={cardGridMinHeightClass}
                 itemKey={(recommendation) => recommendation.uid}
               >
-                {(recommendation) => (
-                  <SigningCard
-                    recommendation={recommendation}
-                    slots={slots}
-                    mode={mode}
-                    graphics={graphics}
-                  />
-                )}
+                {(recommendation) =>
+                  recommendation.outlook ? (
+                    <FutureSigningCard
+                      recommendation={recommendation}
+                      outlook={recommendation.outlook}
+                      slots={slots}
+                      graphics={graphics}
+                    />
+                  ) : (
+                    <SigningCard
+                      recommendation={recommendation}
+                      slots={slots}
+                      mode={scoreMode}
+                      graphics={graphics}
+                    />
+                  )
+                }
               </CardGrid>
             </div>
           </>
@@ -736,8 +835,9 @@ export function SigningsWorkspace({
           open={slotsOpen}
           onClose={() => setSlotsOpen(false)}
           signings={signings}
-          mode={mode}
+          mode={scoreMode}
           onModeChange={onModeChange}
+          future={future}
           poolLabel={shortlist?.name ?? REALISTIC_POOL_LABEL}
           candidateNoun={candidateNoun}
           refreshing={query.isPlaceholderData}

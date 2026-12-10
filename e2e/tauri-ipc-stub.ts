@@ -908,6 +908,8 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
         [511, "Rayan Aït-Nouri", "Wolverhampton Wanderers", 23, 33000000, "left_back", 80, 75, 2890, 2],
         [512, "Nguyễn Đình Bắc", null, 20, 750000, "centre_forward", 61, null, null, 2],
       ];
+      // The General potential score of each target young enough to be a future signing.
+      const dashboardTargetPotential = { 502: 88, 506: 89, 510: 86, 511: 83, 512: 79 };
       const dashboardSigningsFor = (request) => {
         const moneyball = request?.mode === "moneyball";
         if (moneyball && moneyballStatsGameDate === null) {
@@ -923,8 +925,10 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             minimumMinutes: 450,
             seasonStatsAvailable: false,
             seasonStatsApplied: false,
+            futureMaxAge: null,
           };
         }
+        const future = request?.future === true;
         const seasonStatsApplied =
           moneyballStatsGameDate !== null &&
           (moneyball || request?.seasonStats !== false);
@@ -970,7 +974,35 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
                 (target) => !shortlisted || target[9] === request.shortlistId,
               )
             : [];
-        const improving = candidates
+        // Future signings: the young targets, ranked by the score they are expected to reach.
+        const futureSignings = candidates
+          .filter((target) => target[3] <= 23)
+          .map((target) => {
+            const current = target[6];
+            const potential = dashboardTargetPotential[target[0]];
+            return {
+              uid: target[0],
+              name: target[1],
+              age: target[3],
+              club: target[2],
+              clubUid: target[2] === null ? null : 9000 + target[0],
+              marketValueGbp: target[4],
+              minutes: null,
+              borrowedStatsDate: null,
+              laneId: target[5],
+              score: Math.round(current + (potential - current) * 0.8),
+              improvement: 0,
+              agePenalty: 0,
+              otherLanes: [],
+              outlook: { current, potential },
+            };
+          })
+          .sort(
+            (left, right) =>
+              right.score - left.score ||
+              right.outlook.potential - left.outlook.potential,
+          );
+        const improving = future ? futureSignings : candidates
           .map((target) => {
             const score = moneyball ? target[7] : target[6];
             return score === null ? null : {
@@ -990,6 +1022,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
                 target[5] === "left_centre_back" && score > incumbentScore("right_centre_back")
                   ? [{ laneId: "right_centre_back", improvement: score - incumbentScore("right_centre_back") }]
                   : [],
+              outlook: null,
             };
           })
           .filter((target) => target !== null && target.improvement > 0)
@@ -1022,6 +1055,7 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
           minimumMinutes: 450,
           seasonStatsAvailable: moneyballStatsGameDate !== null,
           seasonStatsApplied,
+          futureMaxAge: future ? 23 : null,
         };
       };
       const dashboardExpiringContracts = {
