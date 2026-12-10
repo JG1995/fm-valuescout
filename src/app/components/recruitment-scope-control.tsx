@@ -32,9 +32,8 @@ export function recruitmentScopeSummary(
 
 /**
  * The save's recruitment scope: a chip naming its rules that opens their
- * editor, or an icon button while it has none. With `onOffChange`, as in
- * Search, the chip also turns the scope off for the page and back on, and
- * nothing shows while the save has no scope.
+ * editor, or an icon button while it has none. With `onOffChange` the chip
+ * also turns the scope off for the page and back on.
  */
 export function RecruitmentScopeControl({
   context,
@@ -77,7 +76,7 @@ export function RecruitmentScopeControl({
 
   let trigger: React.ReactNode;
   if (filters.length === 0) {
-    trigger = onOffChange ? null : (
+    trigger = (
       <Button
         variant="secondary"
         size="icon"

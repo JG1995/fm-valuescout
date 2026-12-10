@@ -138,6 +138,8 @@ export type DashboardSigningsRequest = {
   laneId: string | null;
   /** Whether General mode applies season stats; Moneyball mode always does. */
   seasonStats: boolean;
+  /** Whether the save's recruitment scope holds back the candidates outside it. */
+  recruitmentScope: boolean;
 };
 
 export type DashboardExpiringContract = {

@@ -3,14 +3,17 @@
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use rusqlite::{params_from_iter, types::Value, Connection, Row};
 
+use crate::db::result_cache::ResultCache;
+use crate::db::Db;
 use crate::features::managed_club::service::{managed_club_player_sql, managed_club_sql};
 use crate::features::moneyball::columns::StatisticColumns;
 pub(crate) use crate::features::moneyball::comparison::MIN_SEASON_MINUTES;
 use crate::features::moneyball::comparison::{
-    scan_in_parallel, statistic_index, GroupsSource, ResolvedGroups,
+    scan_in_parallel, statistic_index, ComparisonGroupsCache, GroupsSource, ResolvedGroups,
 };
 use crate::features::moneyball::kept_stats::{
     kept_stats_snapshots, stats_join_sql, STATS_DIVISION_SQL,
@@ -32,6 +35,7 @@ use crate::features::player_metrics::compact::{
 };
 use crate::features::search::filter::FilterRule;
 use crate::features::search::realistic_signing;
+use crate::features::snapshot::service::active_save_id;
 
 use super::club_snapshot_id;
 use super::recruitment_filters::SlotFilters;
@@ -168,6 +172,8 @@ pub(crate) struct SigningsRequest<'a> {
     pub(crate) lane_id: Option<&'a str>,
     /// Whether General mode applies season stats; Moneyball mode always does.
     pub(crate) season_stats: bool,
+    /// Whether the save's recruitment scope holds back the candidates outside it.
+    pub(crate) recruitment_scope: bool,
 }
 
 struct ScoredPlayer {
@@ -257,6 +263,42 @@ pub(crate) struct ScoredSignings {
     candidate_count: Option<usize>,
 }
 
+/// The active save's starting XI and recommended signings for the request, scored once per data
+/// generation in `cache`, or `None` without a current snapshot or a configured managed club.
+pub(crate) fn read_signings(
+    db: &Db,
+    groups: &ComparisonGroupsCache,
+    cache: &ResultCache<Option<ScoredSignings>>,
+    request: SigningsRequest<'_>,
+) -> Result<Option<Signings>, String> {
+    scored_signings(db, groups, cache, request)?
+        .as_ref()
+        .as_ref()
+        .map(|scored| scored.answer(request.lane_id))
+        .transpose()
+}
+
+/// The active save's candidates scored against its starting XI, from `cache` when the data has
+/// not changed since they were scored. The slot of the request only narrows an answer, so one
+/// scoring serves every slot.
+pub(crate) fn scored_signings(
+    db: &Db,
+    groups: &ComparisonGroupsCache,
+    cache: &ResultCache<Option<ScoredSignings>>,
+    request: SigningsRequest<'_>,
+) -> Result<Arc<Option<ScoredSignings>>, String> {
+    let key = format!(
+        "{:?}|{:?}|{}|{}",
+        request.mode, request.shortlist_id, request.season_stats, request.recruitment_scope
+    );
+    cache.get_or_compute(&key, db.generation(), || {
+        let conn = db.read()?;
+        let groups = GroupsSource::Cached(groups, conn.generation());
+        let scored = score_signings(&conn, &groups, active_save_id(&conn)?, request)?;
+        Ok::<_, String>((conn.generation(), scored))
+    })
+}
+
 /// The save's starting XI and recommended signings, or `None` without a current snapshot or a
 /// configured managed club.
 #[cfg(test)]
@@ -284,7 +326,11 @@ pub(crate) fn score_signings(
         return Ok(None);
     };
     let tactic = read_tactic(conn, save_id)?;
-    let recruitment_scope = scope_rules(conn, save_id)?;
+    let recruitment_scope = if request.recruitment_scope {
+        scope_rules(conn, save_id)?
+    } else {
+        Vec::new()
+    };
     let mode = request.mode;
     let kept = kept_stats_snapshots(conn, snapshot_id)?;
     let season_stats_available = !kept.is_empty() || snapshot_has_percentiles(conn, snapshot_id)?;

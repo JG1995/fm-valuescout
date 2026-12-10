@@ -376,7 +376,8 @@ function sameRequest(
     left?.mode === right.mode &&
     left.shortlistId === right.shortlistId &&
     left.laneId === right.laneId &&
-    left.seasonStats === right.seasonStats
+    left.seasonStats === right.seasonStats &&
+    left.recruitmentScope === right.recruitmentScope
   );
 }
 
@@ -435,6 +436,7 @@ export function SigningsWorkspace({
   scopeControl,
   seasonStats,
   onSeasonStatsChange,
+  recruitmentScope,
 }: {
   context: DashboardContext;
   mode: DashboardScoreMode;
@@ -446,6 +448,8 @@ export function SigningsWorkspace({
   graphics: DashboardGraphics;
   /** A short label for a recruitment filter rule, such as `Height ≥ 183`. */
   describeRecruitmentFilter: (filter: DashboardRecruitmentFilter) => string;
+  /** Whether the save's recruitment scope holds back the candidates outside it. */
+  recruitmentScope: boolean;
   /** The save's recruitment scope, beside the choice of candidates. */
   scopeControl?: ReactNode;
 }) {
@@ -458,21 +462,15 @@ export function SigningsWorkspace({
   const shortlist = shortlists.find(({ id }) => id === chosenShortlistId);
   const shortlistId = shortlist?.id ?? null;
   const candidateNoun = shortlist ? "shortlisted player" : "realistic signing";
-  const query = useQuery(
-    dashboardSigningsQueryOptions(context, {
-      mode,
-      shortlistId,
-      laneId,
-      seasonStats,
-    }),
-  );
-  const signings = query.data ?? null;
   const request: DashboardSigningsRequest = {
     mode,
     shortlistId,
     laneId,
     seasonStats,
+    recruitmentScope,
   };
+  const query = useQuery(dashboardSigningsQueryOptions(context, request));
+  const signings = query.data ?? null;
   const [sent, flashSent] = useDoneFlash();
   // FM gets the whole ranking of the request, not only the cards shown.
   const send = useMutation({
