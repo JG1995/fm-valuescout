@@ -1,13 +1,10 @@
-//! Squad upkeep for the managed club: contracts that run out soon and young players with
-//! room to grow into the tactic.
+//! The managed club's young players with room to grow into the tactic.
 
 use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{params, Connection};
 
-use crate::features::managed_club::service::{
-    managed_club_loaned_out_player_sql, managed_club_owned_player_sql, managed_club_player_sql,
-};
+use crate::features::managed_club::service::managed_club_player_sql;
 use crate::features::planner::development::{development_slots, load_settings};
 use crate::features::planner::fit::PositionRule;
 use crate::features::planner::optimizer::{allocate_lanes, OptimizerCandidate};
@@ -19,106 +16,8 @@ use crate::features::player_metrics::compact::{
 
 use super::club_snapshot_id;
 
-pub(crate) const CONTRACT_WINDOW_MONTHS: u32 = 12;
-pub(crate) const MAX_EXPIRING_CONTRACTS: usize = 25;
 pub(crate) const YOUTH_XI_MAX_AGE: i64 = 21;
 pub(crate) const MAX_PROSPECTS: usize = 10;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ExpiringContract {
-    pub(crate) uid: i64,
-    pub(crate) name: String,
-    pub(crate) age: Option<i64>,
-    pub(crate) ca: i64,
-    pub(crate) market_value_gbp: Option<i64>,
-    pub(crate) weekly_wage_gbp: Option<i64>,
-    /// The contract's last day as `YYYY-MM-DD`.
-    pub(crate) expiry_date: String,
-    /// Days from the snapshot's in-game date to the expiry, when that date is known.
-    pub(crate) days_remaining: Option<i64>,
-    /// The managed club has loaned the player out.
-    pub(crate) loaned_out: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ExpiringContracts {
-    /// The window after the in-game date that the list covers. Without a usable in-game
-    /// date there is no window and the list holds the soonest expiries.
-    pub(crate) window_months: Option<u32>,
-    pub(crate) total: usize,
-    pub(crate) players: Vec<ExpiringContract>,
-}
-
-/// The managed club's own players by contract expiry, soonest first, including the players it
-/// has loaned out. Players on loan at the club are left out, because their contracts belong to
-/// their parent clubs.
-pub(crate) fn get_expiring_contracts(
-    conn: &Connection,
-    save_id: i64,
-) -> Result<Option<ExpiringContracts>, String> {
-    let Some(snapshot_id) = club_snapshot_id(conn, save_id)? else {
-        return Ok(None);
-    };
-    let game_date: Option<String> = conn
-        .query_row(
-            "SELECT CASE WHEN date(game_date) IS game_date THEN game_date END
-             FROM snapshots
-             WHERE id = ?1",
-            [snapshot_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    let at_managed_club = managed_club_player_sql("p", "?2");
-    let loaned_out = managed_club_loaned_out_player_sql("p", "?2");
-    // Reads only the club's own players in the snapshot; the next line decides between them.
-    let owned = managed_club_owned_player_sql("p", "?1", "?2");
-    let mut players = conn
-        .prepare(&format!(
-            "WITH contracts AS (
-                 SELECT p.uid, p.name, p.age, p.ca, p.market_value_gbp, p.weekly_wage_gbp,
-                        date(
-                            printf('%04d-01-01', p.contract_expiry_year),
-                            printf('+%d days', p.contract_expiry_day_of_year - 1)
-                        ) AS expiry_date,
-                        {loaned_out} IS 1 AS loaned_out
-                 FROM players p
-                 WHERE {owned}
-                   AND (({at_managed_club} AND p.on_loan IS NOT 1) OR {loaned_out})
-                   AND p.contract_expiry_year IS NOT NULL
-                   AND p.contract_expiry_day_of_year IS NOT NULL
-             )
-             SELECT uid, name, age, ca, market_value_gbp, weekly_wage_gbp, expiry_date,
-                    CAST(julianday(expiry_date) - julianday(?3) AS INTEGER), loaned_out
-             FROM contracts
-             WHERE expiry_date IS NOT NULL
-               AND (?3 IS NULL OR expiry_date <= date(?3, '+{CONTRACT_WINDOW_MONTHS} months'))
-             ORDER BY expiry_date, ca DESC, uid"
-        ))
-        .map_err(|error| error.to_string())?
-        .query_map(params![snapshot_id, save_id, game_date], |row| {
-            Ok(ExpiringContract {
-                uid: row.get(0)?,
-                name: row.get(1)?,
-                age: row.get(2)?,
-                ca: row.get(3)?,
-                market_value_gbp: row.get(4)?,
-                weekly_wage_gbp: row.get(5)?,
-                expiry_date: row.get(6)?,
-                days_remaining: row.get(7)?,
-                loaned_out: row.get(8)?,
-            })
-        })
-        .map_err(|error| error.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())?;
-    let total = players.len();
-    players.truncate(MAX_EXPIRING_CONTRACTS);
-    Ok(Some(ExpiringContracts {
-        window_months: game_date.map(|_| CONTRACT_WINDOW_MONTHS),
-        total,
-        players,
-    }))
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Prospect {

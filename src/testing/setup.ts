@@ -49,7 +49,6 @@ import {
 } from "@/testing/club-dna-ipc-mock";
 import {
   resetDashboardIpcMock,
-  resolveDashboardExpiringContractsIpcMock,
   resolveDashboardFmShortlistIpcMock,
   resolveDashboardProspectsIpcMock,
   resolveDashboardSigningsIpcMock,
@@ -346,10 +345,6 @@ function registerIpcMocks() {
 
     if (cmd === "send_dashboard_signings_to_fm") {
       return resolveDashboardFmShortlistIpcMock(args);
-    }
-
-    if (cmd === "get_dashboard_expiring_contracts") {
-      return resolveDashboardExpiringContractsIpcMock();
     }
 
     if (cmd === "get_dashboard_prospects") {

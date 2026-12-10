@@ -1,138 +1,36 @@
-use super::squad::{get_expiring_contracts, get_prospects};
+use super::prospects::get_prospects;
 use super::test_support::{open_with_players, player, Fixture, HOME_CLUB, OTHER_CLUB};
 
-fn set_contract_end(fixture: &Fixture, uid: i64, year: i64, day_of_year: i64) {
-    fixture.set_player_column(uid, "contract_expiry_year", year);
-    fixture.set_player_column(uid, "contract_expiry_day_of_year", day_of_year);
-}
-
 #[test]
-fn lists_the_clubs_own_contracts_that_end_within_a_year_soonest_first() {
-    let fixture = open_with_players(&[
-        player(1, "Ends Next Summer", HOME_CLUB, "GK"),
-        player(2, "Ends This Winter", HOME_CLUB, "GK"),
-        player(3, "Ends Later", HOME_CLUB, "GK"),
-        player(4, "Loanee", HOME_CLUB, "GK"),
-        player(5, "Rival", OTHER_CLUB, "GK"),
-        player(6, "No Contract Data", HOME_CLUB, "GK"),
-    ]);
-    // The golden snapshot's in-game date is 2026-08-14.
-    set_contract_end(&fixture, 1, 2027, 181);
-    set_contract_end(&fixture, 2, 2026, 365);
-    set_contract_end(&fixture, 3, 2028, 182);
-    set_contract_end(&fixture, 4, 2026, 365);
-    fixture.set_player_column(4, "on_loan", 1);
-    fixture.set_player_column(4, "parent_club", OTHER_CLUB);
-    fixture.set_player_column(4, "parent_club_uid", 2000);
-    set_contract_end(&fixture, 5, 2026, 365);
-    fixture.set_player_column(6, "contract_expiry_year", None::<i64>);
-
-    let contracts = get_expiring_contracts(&fixture.conn, fixture.save_id)
-        .expect("read contracts")
-        .expect("contracts for a managed club");
-
-    assert_eq!(contracts.window_months, Some(12));
-    assert_eq!(contracts.total, 2);
-    assert_eq!(
-        contracts
-            .players
-            .iter()
-            .map(|player| (
-                player.uid,
-                player.expiry_date.as_str(),
-                player.days_remaining
-            ))
-            .collect::<Vec<_>>(),
-        [(2, "2026-12-31", Some(139)), (1, "2027-06-30", Some(320))]
-    );
-
-    fixture
-        .conn
-        .execute("UPDATE snapshots SET game_date = NULL", [])
-        .expect("clear game date");
-    let undated = get_expiring_contracts(&fixture.conn, fixture.save_id)
-        .expect("read contracts")
-        .expect("contracts for a managed club");
-
-    assert_eq!(undated.window_months, None);
-    assert_eq!(
-        undated
-            .players
-            .iter()
-            .map(|player| (player.uid, player.days_remaining))
-            .collect::<Vec<_>>(),
-        [(2, None), (1, None), (3, None)]
-    );
-}
-
-#[test]
-fn contracts_include_the_players_the_club_has_loaned_out_and_mark_them() {
-    let fixture = open_with_players(&[
-        player(1, "At Home", HOME_CLUB, "GK"),
-        player(2, "Out On Loan", OTHER_CLUB, "GK"),
-    ]);
-    set_contract_end(&fixture, 1, 2026, 365);
-    set_contract_end(&fixture, 2, 2027, 100);
-    fixture.set_player_column(2, "parent_club", HOME_CLUB);
-    fixture.set_player_column(2, "parent_club_uid", 1000);
-    fixture.set_player_column(2, "on_loan", 1);
-
-    let contracts = get_expiring_contracts(&fixture.conn, fixture.save_id)
-        .expect("read contracts")
-        .expect("contracts for a managed club");
-
-    assert_eq!(
-        contracts
-            .players
-            .iter()
-            .map(|player| (player.uid, player.loaned_out))
-            .collect::<Vec<_>>(),
-        [(1, false), (2, true)]
-    );
-}
-
-#[test]
-fn contracts_and_prospects_leave_out_a_namesake_clubs_players() {
+fn prospects_leave_out_a_namesake_clubs_players() {
     let fixture = open_with_players(&[
         player(1, "Home Keeper", HOME_CLUB, "GK"),
         player(2, "Namesake Keeper", HOME_CLUB, "GK"),
     ]);
     fixture.set_player_column(2, "current_club_uid", 3000);
     for uid in [1, 2] {
-        set_contract_end(&fixture, uid, 2026, 365);
         fixture.set_player_column(uid, "age", 19);
         fixture.set_slot_score(uid, "goalkeeper", 50);
         fixture.set_potential_slot_score(uid, "goalkeeper", 80);
     }
     let listed = |fixture: &Fixture| {
-        let contracts = get_expiring_contracts(&fixture.conn, fixture.save_id)
-            .expect("read contracts")
-            .expect("contracts for a managed club");
-        let prospects = get_prospects(&fixture.conn, fixture.save_id)
+        get_prospects(&fixture.conn, fixture.save_id)
             .expect("read prospects")
-            .expect("prospects for a managed club");
-        (
-            contracts
-                .players
-                .iter()
-                .map(|player| player.uid)
-                .collect::<Vec<_>>(),
-            prospects
-                .players
-                .iter()
-                .map(|prospect| prospect.uid)
-                .collect::<Vec<_>>(),
-        )
+            .expect("prospects for a managed club")
+            .players
+            .iter()
+            .map(|prospect| prospect.uid)
+            .collect::<Vec<_>>()
     };
 
-    assert_eq!(listed(&fixture), (vec![1], vec![1]));
+    assert_eq!(listed(&fixture), [1]);
 
     // A club chosen before UIDs were recorded matches by name.
     fixture
         .conn
         .execute("UPDATE managed_club_settings SET club_uid = NULL", [])
         .expect("forget club UID");
-    assert_eq!(listed(&fixture), (vec![1, 2], vec![1, 2]));
+    assert_eq!(listed(&fixture), [1, 2]);
 }
 
 fn choose_development_slot(fixture: &Fixture, uid: i64, lane_id: &str) {

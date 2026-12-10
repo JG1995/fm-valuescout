@@ -2,7 +2,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { invokeCommand } from "@/lib/tauri-client";
 import type {
   DashboardContext,
-  DashboardExpiringContracts,
   DashboardProspects,
   DashboardScoreMode,
   DashboardSignings,
@@ -72,19 +71,6 @@ export function dashboardFirstSigningsQueryOptions(
     ...request,
     shortlistId: null,
     laneId: null,
-  });
-}
-
-export function dashboardExpiringContractsQueryOptions(
-  context: DashboardContext,
-) {
-  return queryOptions({
-    queryKey: dashboardKeys.expiringContracts(context),
-    queryFn: () =>
-      invokeCommand<DashboardExpiringContracts | null>(
-        "get_dashboard_expiring_contracts",
-      ),
-    staleTime,
   });
 }
 

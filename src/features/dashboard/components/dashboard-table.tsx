@@ -10,8 +10,6 @@ const headerCellClass =
   "h-table-header-height px-2 text-label-md whitespace-nowrap text-on-surface-variant uppercase";
 export const rowClass =
   "h-table-row-height-two-line border-t border-outline-variant";
-export const numericCellClass =
-  "px-2 text-right font-sans text-body-sm font-medium tabular-nums text-on-surface";
 const secondaryLineClass =
   "block truncate text-[11px] leading-4 text-on-surface-variant";
 

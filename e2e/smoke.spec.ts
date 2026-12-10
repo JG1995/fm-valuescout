@@ -228,7 +228,8 @@ test.describe("application smoke", () => {
     const signings = main
       .getByRole("list", { name: "Recommended signings, best first" })
       .getByRole("listitem");
-    await expect(signings).toHaveCount(3);
+    // The card panels take the width the Starting XI leaves: five cards a row.
+    await expect(signings).toHaveCount(5);
     await expect(signings.first()).toContainText("Viktor Gyökeres");
     await expect(signings.first()).toContainText("Fills an empty slot");
     await expect(signings.first()).toContainText("+87");
@@ -252,19 +253,12 @@ test.describe("application smoke", () => {
     await main.getByRole("button", { name: "Show all slots" }).click();
     await expect(main.getByText(/^10 would improve your XI/)).toBeVisible();
 
-    await expect(
-      main
-        .getByRole("table", {
-          name: "Your players by contract end date, soonest first",
-        })
-        .getByRole("row", { name: /Jules Koundé/ }),
-    ).toContainText("31 Dec 2026");
     const prospects = main
       .getByRole("list", {
         name: "Development prospects, highest potential first",
       })
       .getByRole("listitem");
-    await expect(prospects).toHaveCount(3);
+    await expect(prospects).toHaveCount(5);
     await expect(prospects.filter({ hasText: "Marc Bernal" })).toContainText(
       "+24",
     );
