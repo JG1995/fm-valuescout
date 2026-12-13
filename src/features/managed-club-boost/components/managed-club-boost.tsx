@@ -123,7 +123,7 @@ export function ManagedClubBoost({
         <div className="space-y-3 text-body-md text-on-surface-variant">
           <ol className="list-decimal space-y-1 pl-5">
             <li>Make all Wonderkids.</li>
-            <li>Boost all player CA towards PA by age 28, at most +20 each.</li>
+            <li>Boost all player CA towards PA by age 25, at most +20 each.</li>
             <li>Apply the staff CA boost.</li>
           </ol>
           <p>Cannot be undone.</p>

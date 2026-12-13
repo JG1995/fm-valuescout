@@ -9,7 +9,7 @@ use crate::features::memory_read::service::{
 
 const MIN_ABILITY: i64 = 1;
 const MAX_ABILITY: i64 = 200;
-const SQUAD_BOOST_PEAK_AGE: i64 = 28;
+const SQUAD_BOOST_PEAK_AGE: i64 = 25;
 const SQUAD_BOOST_MAX_INCREMENT: i64 = 20;
 const MENTALITY_ELIGIBILITY_MAXIMUM: i64 = 10;
 const MENTALITY_TARGET_MINIMUM: i64 = 11;
@@ -148,14 +148,14 @@ pub(super) fn prepare_current_ability_boost(
 }
 
 /// The squad CA boost, run once a season, closes the gap to PA evenly over the
-/// seasons left until age 28. Ages 27 and 28 count as one season, and one boost
-/// adds at most 20.
+/// seasons left through age 25, so the boost at 25 closes it. Ages 25 to 28
+/// count as one season, and one boost adds at most 20.
 pub(super) fn prepare_squad_current_ability_boost(
     conn: &Connection,
     uid: i64,
 ) -> Result<PreparedPlayerBoost, PlayerBoostError> {
     prepare_current_ability_boost_with(conn, uid, |age, gap| {
-        let seasons_left = (SQUAD_BOOST_PEAK_AGE - age).max(1);
+        let seasons_left = (SQUAD_BOOST_PEAK_AGE + 1 - age).max(1);
         let even_share = (gap + seasons_left - 1) / seasons_left;
         even_share.min(SQUAD_BOOST_MAX_INCREMENT)
     })
@@ -1357,7 +1357,7 @@ mod tests {
     }
 
     #[test]
-    fn squad_current_ability_boost_spreads_the_gap_over_the_seasons_until_twenty_eight() {
+    fn squad_current_ability_boost_spreads_the_gap_over_the_seasons_through_twenty_five() {
         let mentality = || Mentality {
             ambition: Some(14),
             professionalism: Some(14),
@@ -1365,9 +1365,11 @@ mod tests {
         };
         // (age, CA, PA, expected increment)
         for (age, ca, pa, increment) in [
-            (18, 100, 200, 10),
-            (24, 140, 180, 10),
-            (22, 150, 170, 4),
+            (18, 100, 200, 13),
+            (22, 150, 170, 5),
+            (24, 150, 160, 5),
+            (24, 140, 180, 20),
+            (25, 150, 165, 15),
             (26, 120, 180, 20),
             (27, 160, 175, 15),
             (28, 168, 170, 2),

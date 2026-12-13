@@ -2972,10 +2972,10 @@ test.describe("application smoke", () => {
     await caButton.click();
     const dialog = page.getByRole("dialog", { name: "Boost all CA?" });
     await expect(dialog).toContainText(
-      "Each player gains the gap between CA and PA, divided by the seasons left until age 28 and rounded up.",
+      "Each player gains the gap between CA and PA, divided by the seasons left through age 25 and rounded up.",
     );
     await expect(dialog).toContainText(
-      "Players aged 27 or 28 count as one season left.",
+      "Players aged 25 to 28 count as one season left.",
     );
     await expect(dialog).toContainText("No player gains more than +20 CA.");
     await expect(dialog).toContainText("Players aged 29 or older are skipped.");

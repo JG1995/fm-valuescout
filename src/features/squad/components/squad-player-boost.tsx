@@ -196,9 +196,9 @@ function SquadPlayerBoost({
                 <>
                   <li>
                     Each player gains the gap between CA and PA, divided by the
-                    seasons left until age 28 and rounded up.
+                    seasons left through age 25 and rounded up.
                   </li>
-                  <li>Players aged 27 or 28 count as one season left.</li>
+                  <li>Players aged 25 to 28 count as one season left.</li>
                   <li>No player gains more than +20 CA.</li>
                   <li>Players aged 29 or older are skipped.</li>
                   <li>Run it once a season.</li>
