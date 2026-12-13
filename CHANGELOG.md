@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-13
+
+### Changed
+
+- **Squad CA boost peaks at 25.** **Boost all CA** on My Club, and the player step of **Apply all boosts**, now spread each player's gap to potential over the seasons up to and including age 25, so the boost at 25 closes it. Before, the boost aimed at 28 but closed the gap at 27. Players aged 25 to 28 who are still short of their potential get the whole remaining gap each season, at most +20. Players aged 29 or older are still skipped.
+
 ## [0.45.0] - 2026-12-10
 
 ### Added
