@@ -1722,10 +1722,10 @@ describe("My Club route", () => {
       name: "Boost all CA?",
     });
     expect(dialog).toHaveTextContent(
-      "Each player gains the gap between CA and PA, divided by the seasons left until age 28 and rounded up.",
+      "Each player gains the gap between CA and PA, divided by the seasons left through age 25 and rounded up.",
     );
     expect(dialog).toHaveTextContent(
-      "Players aged 27 or 28 count as one season left.",
+      "Players aged 25 to 28 count as one season left.",
     );
     expect(dialog).toHaveTextContent("No player gains more than +20 CA.");
     expect(dialog).toHaveTextContent("Players aged 29 or older are skipped.");
