@@ -91,7 +91,7 @@ public interface IFmMemoryLayout
     /// <summary>Facial hair byte (0-3) relative to person.</summary>
     int FacialHairOffset { get; }
 
-    /// <summary>Hair registry version byte (1 or 2) relative to person.</summary>
+    /// <summary>Hair registry version byte (1-3) relative to person.</summary>
     int HairRegistryVersionOffset { get; }
 
     /// <summary>Height in cm (u16) relative to player block base.</summary>

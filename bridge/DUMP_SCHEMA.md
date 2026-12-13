@@ -65,7 +65,7 @@ All v5 player fields remain unchanged. Schema v12 carries the schema-v10 player 
 
 ### Appearance
 
-FM generates the appearance of newgens; real players have none. When FM generated the appearance, `appearance` holds the raw byte values in this order: ethnicity (`0`-`10`), skin tone, hair length, hair colour on the database scale (`0`-`18`), facial hair (`0`-`3`), hair registry version (`1` or `2`), and keeps grey hair (`1` when FM keeps the person's grey hair while he is young, otherwise `0`). Otherwise the value is `null`. Every player carries the key; staff records do not.
+FM generates the appearance of newgens; real players have none. When FM generated the appearance, `appearance` holds the raw byte values in this order: ethnicity (`0`-`10`), skin tone, hair length, hair colour on the database scale (`0`-`18`), facial hair (`0`-`3`), hair registry version (`1`-`3`; FM 27.2 gives the players it generates `3`), and keeps grey hair (`1` when FM keeps the person's grey hair while he is young, otherwise `0`). Otherwise the value is `null`. Every player carries the key; staff records do not.
 
 ### Position familiarity
 

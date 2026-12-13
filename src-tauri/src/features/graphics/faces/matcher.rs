@@ -1,7 +1,7 @@
 //! Picks the catalog face FM27 shows for a player it generated, with "Use pre-generated images"
-//! on. The rule is FM's own, read from a running FM 27.1.1: FM converts the stored hair length
-//! and colour, draws a hair style from the player's Unique ID, and takes the nearest catalog
-//! face of the same gender and ethnicity.
+//! on. The rule is FM's own, read from a running FM 27.1.1 and checked against FM 27.2.0: FM
+//! converts the stored hair length and colour, draws a hair style from the player's Unique ID,
+//! and takes the nearest catalog face of the same gender and ethnicity.
 
 use crate::features::player::appearance::PlayerAppearance;
 
@@ -47,10 +47,11 @@ pub(crate) fn face_key(subject: &FaceSubject) -> Option<[u8; 6]> {
     if appearance.ethnicity > MAX_ETHNICITY || appearance.facial_hair > MAX_FACIAL_HAIR {
         return None;
     }
+    // FM 27.2 gives the players it generates version 3, whose tables are version 2's.
     let head_hair: &[HeadHair] = match (subject.female, appearance.hair_registry_version) {
-        (false, 1 | 2) => &MALE_HEAD_HAIR,
+        (false, 1..=3) => &MALE_HEAD_HAIR,
         (true, 1) => &FEMALE_HEAD_HAIR_V1,
-        (true, 2) => &FEMALE_HEAD_HAIR_V2,
+        (true, 2 | 3) => &FEMALE_HEAD_HAIR_V2,
         _ => return None,
     };
     // FM keeps medium and long hair and treats every other stored length as short.
@@ -255,6 +256,23 @@ mod tests {
     }
 
     #[test]
+    fn hair_registry_version_3_draws_like_version_2() {
+        // FM 27.2 gives the players it generates version 3.
+        let male = |version| subject([0, 4, 1, 12, 0, version, 0]);
+        // A long-haired woman whose Unique ID draws another style from version 1's table.
+        let female = |version| FaceSubject {
+            uid: 2_002_233_864,
+            female: true,
+            ..subject([0, 4, 3, 12, 0, version, 0])
+        };
+
+        assert!(face_key(&male(3)).is_some());
+        assert_eq!(face_key(&male(3)), face_key(&male(2)));
+        assert_ne!(face_key(&female(1)), face_key(&female(2)));
+        assert_eq!(face_key(&female(3)), face_key(&female(2)));
+    }
+
+    #[test]
     fn values_fm_was_not_read_for_give_no_face() {
         // No hair colour, an ethnicity and a facial hair value FM does not have, an unknown
         // hair registry version, and a Unique ID above FM's signed seed.
@@ -262,7 +280,7 @@ mod tests {
         assert_eq!(face_key(&subject([0, 4, 1, 19, 0, 2, 0])), None);
         assert_eq!(face_key(&subject([11, 4, 1, 12, 0, 2, 0])), None);
         assert_eq!(face_key(&subject([0, 4, 1, 12, 4, 2, 0])), None);
-        assert_eq!(face_key(&subject([0, 4, 1, 12, 0, 3, 0])), None);
+        assert_eq!(face_key(&subject([0, 4, 1, 12, 0, 4, 0])), None);
         let high_uid = FaceSubject {
             uid: u32::MAX,
             ..subject([0, 4, 1, 12, 0, 2, 0])
