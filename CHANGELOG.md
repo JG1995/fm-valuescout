@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-13
+
+### Fixed
+
+- **Faces for newgens generated after FM's 27.2 update.** Since FM27 updated to 27.2, players the game generated after the update had no game face in the app, while older newgens kept theirs. FM 27.2 marks the players it generates with a new hair version that the app did not know. The app now picks their face as FM does. The faces appear without a new Load Data or a plugin update.
+
 ## [0.45.1] - 2026-12-13
 
 ### Changed
