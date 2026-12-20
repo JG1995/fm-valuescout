@@ -38,6 +38,16 @@ pub(crate) struct DynamicPaPhaseResult {
     pub(crate) batch: SquadPlayerBoostResult,
     /// Why the whole phase awarded nothing without looking at any player.
     pub(crate) unavailable: Option<DynamicPaUnavailable>,
+    /// Every player whose paired write this run verified and recorded, largest gain first.
+    pub(crate) recipients: Vec<DynamicPaRecipient>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DynamicPaRecipient {
+    pub(crate) player_uid: i64,
+    pub(crate) name: String,
+    pub(crate) previous_potential_ability: i64,
+    pub(crate) potential_ability: i64,
 }
 
 pub(crate) fn execute_player_boost<F>(
@@ -172,21 +182,39 @@ where
                     recovery_message: None,
                 },
                 unavailable: Some(reason),
+                recipients: Vec::new(),
             });
         }
     };
 
+    let mut recipients = Vec::new();
     let batch = run_squad_phase(
         db,
         (context, player_uids),
         |conn, uid| service::prepare_dynamic_pa_boost(conn, &evidence, uid),
-        |prepared| request_and_reconcile_dynamic_pa(&prepared, db, &mut request_bridge_boost),
+        |prepared| {
+            request_and_reconcile_dynamic_pa(&prepared, db, &mut request_bridge_boost)
+                .map(|recipient| recipients.push(recipient))
+        },
         on_progress,
     )?;
+    sort_by_largest_gain(&mut recipients);
     Ok(DynamicPaPhaseResult {
         batch,
         unavailable: None,
+        recipients,
     })
+}
+
+fn sort_by_largest_gain(recipients: &mut [DynamicPaRecipient]) {
+    recipients.sort_by(|left, right| {
+        let gain = |recipient: &DynamicPaRecipient| {
+            recipient.potential_ability - recipient.previous_potential_ability
+        };
+        gain(right)
+            .cmp(&gain(left))
+            .then_with(|| left.name.cmp(&right.name))
+    });
 }
 
 /// Persists the intent, asks the bridge, then records the verified pair with the ledger row.
@@ -196,7 +224,7 @@ fn request_and_reconcile_dynamic_pa<F>(
     prepared: &PreparedDynamicPaBoost,
     db: &Db,
     request_bridge_boost: F,
-) -> Result<(), PlayerBoostError>
+) -> Result<DynamicPaRecipient, PlayerBoostError>
 where
     F: FnOnce(&PreparedPlayerBoost) -> Result<BridgeBoostResult, PlayerBoostError>,
 {
@@ -215,8 +243,19 @@ where
     match request_bridge_boost(&prepared.boost) {
         Ok(bridge_result) => {
             let mut conn = db.0.lock().map_err(|_| snapshot_sync())?;
-            service::reconcile_verified_dynamic_pa(&mut conn, prepared, &attempt_id, bridge_result)
-                .map(|_| ())
+            service::reconcile_verified_dynamic_pa(
+                &mut conn,
+                prepared,
+                &attempt_id,
+                bridge_result,
+            )?;
+            // Reconciliation verified that FM now holds exactly the prepared target.
+            Ok(DynamicPaRecipient {
+                player_uid: prepared.attempt.player_uid,
+                name: prepared.attempt.player_name.clone(),
+                previous_potential_ability: prepared.attempt.previous_pa,
+                potential_ability: prepared.attempt.target_pa,
+            })
         }
         Err(error @ PlayerBoostError::SnapshotSync { .. }) => Err(error),
         Err(error) => {
@@ -448,4 +487,35 @@ pub(crate) fn request_local_player_boost(
         DumpWaitConfig::default(),
     )
     .map_err(service::map_bridge_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recipient(name: &str, previous: i64, new: i64) -> DynamicPaRecipient {
+        DynamicPaRecipient {
+            player_uid: previous,
+            name: name.to_string(),
+            previous_potential_ability: previous,
+            potential_ability: new,
+        }
+    }
+
+    #[test]
+    fn recipients_list_the_largest_gain_first_then_by_name() {
+        let mut recipients = vec![
+            recipient("Cole", 150, 152),
+            recipient("Baker", 140, 146),
+            recipient("Adams", 160, 162),
+        ];
+
+        sort_by_largest_gain(&mut recipients);
+
+        let names = recipients
+            .iter()
+            .map(|recipient| recipient.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["Baker", "Adams", "Cole"]);
+    }
 }

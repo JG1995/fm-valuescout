@@ -121,6 +121,22 @@ async function completedRun(onProgress: ManagedClubBoostIpcArgs["onProgress"]) {
       recoveryRequired: false,
       recoveryMessage: null,
       unavailableReason: dynamicPaUnavailableReason,
+      recipients: dynamicPaUnavailable
+        ? []
+        : [
+            {
+              uid: 42,
+              name: "Potential Scout",
+              previousPotentialAbility: 150,
+              potentialAbility: 154,
+            },
+            {
+              uid: 7,
+              name: "Young Striker",
+              previousPotentialAbility: 168,
+              potentialAbility: 170,
+            },
+          ],
     },
     playerCurrentAbility: {
       updated: 2,

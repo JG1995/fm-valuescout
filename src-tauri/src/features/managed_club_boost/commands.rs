@@ -3,7 +3,7 @@ use tauri::State;
 
 use crate::blocking;
 use crate::db::Db;
-use crate::features::player::boost_batch::DynamicPaPhaseResult;
+use crate::features::player::boost_batch::{DynamicPaPhaseResult, DynamicPaRecipient};
 use crate::features::player::commands::SquadPlayerBoostResultDto;
 use crate::features::player::dynamic_pa::DynamicPaUnavailable;
 use crate::features::player::service::PlayerBoostError;
@@ -78,10 +78,31 @@ impl From<DynamicPaUnavailable> for DynamicPaUnavailableReason {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DynamicPaRecipientDto {
+    pub uid: i64,
+    pub name: String,
+    pub previous_potential_ability: i64,
+    pub potential_ability: i64,
+}
+
+impl From<DynamicPaRecipient> for DynamicPaRecipientDto {
+    fn from(recipient: DynamicPaRecipient) -> Self {
+        Self {
+            uid: recipient.player_uid,
+            name: recipient.name,
+            previous_potential_ability: recipient.previous_potential_ability,
+            potential_ability: recipient.potential_ability,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DynamicPaPhaseResultDto {
     #[serde(flatten)]
     pub batch: SquadPlayerBoostResultDto,
     pub unavailable_reason: Option<DynamicPaUnavailableReason>,
+    pub recipients: Vec<DynamicPaRecipientDto>,
 }
 
 impl From<DynamicPaPhaseResult> for DynamicPaPhaseResultDto {
@@ -89,6 +110,7 @@ impl From<DynamicPaPhaseResult> for DynamicPaPhaseResultDto {
         Self {
             batch: result.batch.into(),
             unavailable_reason: result.unavailable.map(Into::into),
+            recipients: result.recipients.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -179,6 +201,12 @@ mod tests {
             dynamic_pa: Some(DynamicPaPhaseResult {
                 batch: player_result(),
                 unavailable: Some(DynamicPaUnavailable::LeagueBaseline),
+                recipients: vec![DynamicPaRecipient {
+                    player_uid: 77,
+                    name: "Player 77".to_string(),
+                    previous_potential_ability: 150,
+                    potential_ability: 154,
+                }],
             }),
             player_current_ability: Some(player_result()),
             staff_current_ability: Some(MyStaffBoostResult {
@@ -197,6 +225,15 @@ mod tests {
         assert_eq!(json["dynamicPa"]["updated"], 1);
         assert_eq!(json["dynamicPa"]["recoveryRequired"], false);
         assert_eq!(json["dynamicPa"]["unavailableReason"], "leagueBaseline");
+        assert_eq!(
+            json["dynamicPa"]["recipients"],
+            serde_json::json!([{
+                "uid": 77,
+                "name": "Player 77",
+                "previousPotentialAbility": 150,
+                "potentialAbility": 154,
+            }])
+        );
         assert_eq!(json["playerCurrentAbility"]["updated"], 1);
         assert_eq!(json["staffCurrentAbility"]["updated"], 1);
     }

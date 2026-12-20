@@ -207,6 +207,7 @@ mod tests {
         DynamicPaPhaseResult {
             batch: player_result(recovery_required),
             unavailable,
+            recipients: Vec::new(),
         }
     }
 
