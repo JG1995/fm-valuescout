@@ -17,8 +17,16 @@ export type DynamicPaUnavailableReason =
   | "leagueBaseline"
   | "evidenceUnreadable";
 
+type DynamicPaRecipient = {
+  uid: number;
+  name: string;
+  previousPotentialAbility: number;
+  potentialAbility: number;
+};
+
 type DynamicPaBoostResult = BatchBoostResult & {
   unavailableReason: DynamicPaUnavailableReason | null;
+  recipients: DynamicPaRecipient[];
 };
 
 export type ManagedClubBoostProgress = {

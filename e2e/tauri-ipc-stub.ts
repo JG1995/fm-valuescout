@@ -2343,7 +2343,24 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             });
             return {
               wonderkids: batch(2, 9),
-              dynamicPa: { ...batch(2, 9), unavailableReason: null },
+              dynamicPa: {
+                ...batch(2, 9),
+                unavailableReason: null,
+                recipients: [
+                  {
+                    uid: 42,
+                    name: "Potential Scout",
+                    previousPotentialAbility: 150,
+                    potentialAbility: 156,
+                  },
+                  {
+                    uid: 7,
+                    name: "Young Striker",
+                    previousPotentialAbility: 168,
+                    potentialAbility: 170,
+                  },
+                ],
+              },
               playerCurrentAbility: batch(7, 4),
               staffCurrentAbility: batch(5, 1),
             };

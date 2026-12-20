@@ -6,7 +6,7 @@ use rusqlite::{params, Connection};
 
 use super::boost_batch::{
     execute_squad_current_ability_under_guard, execute_squad_dynamic_pa_under_guard,
-    DynamicPaPhaseResult,
+    DynamicPaPhaseResult, DynamicPaRecipient,
 };
 use super::boost_gate::{self, BOOST_TEST_GATE};
 use super::dynamic_pa::{self, DynamicPaUnavailable};
@@ -205,6 +205,15 @@ fn a_verified_award_raises_both_abilities_and_reserves_its_growth() {
         (1, 2, 0)
     );
     assert_eq!(result.unavailable, None);
+    assert_eq!(
+        result.recipients,
+        [DynamicPaRecipient {
+            player_uid: GROWER,
+            name: format!("Player {GROWER}"),
+            previous_potential_ability: 150,
+            potential_ability: 154,
+        }]
+    );
     assert_eq!(abilities(&db, GROWER), (154, 154));
     assert_eq!(abilities(&db, FAR_BELOW_PA), (140, 150));
     assert_eq!(ledger(&db), [(GROWER, "verified".to_string(), 4)]);
@@ -358,6 +367,7 @@ fn a_proven_no_write_releases_the_intent_and_the_phase_continues() {
         ),
         (0, 2, 1)
     );
+    assert!(result.recipients.is_empty());
     assert!(!result.batch.recovery_required);
     assert!(ledger(&db).is_empty());
     assert_eq!(abilities(&db, GROWER), (148, 150));
@@ -379,6 +389,7 @@ fn a_rejection_before_any_write_releases_the_intent_but_still_requires_load_data
     });
 
     assert!(result.batch.recovery_required);
+    assert!(result.recipients.is_empty());
     assert!(ledger(&db).is_empty());
     assert_eq!(abilities(&db, GROWER), (148, 150));
     assert!(recovery_required(&db));
@@ -398,6 +409,7 @@ fn an_uncertain_write_keeps_the_intent_and_requires_load_data() {
     });
 
     assert!(result.batch.recovery_required);
+    assert!(result.recipients.is_empty());
     assert_eq!(ledger(&db), [(GROWER, "unresolved".to_string(), 4)]);
     assert_eq!(abilities(&db, GROWER), (148, 150));
     assert!(recovery_required(&db));
@@ -417,6 +429,7 @@ fn a_result_that_does_not_match_the_award_keeps_the_intent_unresolved() {
     });
 
     assert!(result.batch.recovery_required);
+    assert!(result.recipients.is_empty());
     assert_eq!(ledger(&db), [(GROWER, "unresolved".to_string(), 4)]);
     assert_eq!(abilities(&db, GROWER), (148, 150));
 }

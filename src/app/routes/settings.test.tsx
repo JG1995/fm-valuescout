@@ -246,6 +246,17 @@ describe("Settings", () => {
     expect(
       within(section).getByText("Dynamic PA awarded to 2 players."),
     ).toBeInTheDocument();
+    const recipients = within(section).getAllByRole("listitem");
+    expect(recipients.map((recipient) => recipient.textContent)).toEqual([
+      "Potential Scout150 → 154 PA (+4)",
+      "Young Striker168 → 170 PA (+2)",
+    ]);
+    expect(
+      within(section).getByRole("list", { name: "Dynamic PA recipients" }),
+    ).toBeInTheDocument();
+    expect(
+      within(recipients[0]).getByRole("link", { name: "Potential Scout" }),
+    ).toHaveAttribute("href", "/players/42");
     expect(within(section).queryByText(/Dynamic PA unavailable/)).toBeNull();
     expect(getManagedClubBoostIpcMockCalls()).toHaveLength(1);
   });
@@ -296,6 +307,7 @@ describe("Settings", () => {
     expect(
       within(section).getByText("Dynamic PA awarded to 0 players."),
     ).toBeInTheDocument();
+    expect(within(section).queryByRole("list")).toBeNull();
     expect(
       within(section).getByText(
         "Dynamic PA unavailable: current-season stats are required.",

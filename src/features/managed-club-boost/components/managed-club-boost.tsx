@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ChevronsUp } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button/button";
@@ -134,6 +135,34 @@ export function ManagedClubBoost({
                 Dynamic PA awarded to {summary.dynamicPa.updated}{" "}
                 {summary.dynamicPa.updated === 1 ? "player" : "players"}.
               </p>
+            ) : null}
+            {summary.dynamicPa?.recipients.length ? (
+              <ul
+                aria-label="Dynamic PA recipients"
+                className="space-y-0.5 text-on-surface"
+              >
+                {summary.dynamicPa.recipients.map((recipient) => (
+                  <li
+                    key={recipient.uid}
+                    className="flex justify-between gap-4"
+                  >
+                    <Link
+                      to="/players/$uid"
+                      params={{ uid: String(recipient.uid) }}
+                      className="truncate underline-offset-2 hover:underline"
+                    >
+                      {recipient.name}
+                    </Link>
+                    <span className="shrink-0 tabular-nums">
+                      {recipient.previousPotentialAbility} →{" "}
+                      {recipient.potentialAbility} PA (+
+                      {recipient.potentialAbility -
+                        recipient.previousPotentialAbility}
+                      )
+                    </span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
             {summary.dynamicPa?.unavailableReason ? (
               <p className="text-on-surface-variant">
