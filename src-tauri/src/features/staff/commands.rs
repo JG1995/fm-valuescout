@@ -7,10 +7,7 @@ use crate::blocking;
 use crate::db::result_cache::{TableRegistry, TableTicket};
 use crate::db::Db;
 use crate::features::managed_club::service::capture_fm_action_context;
-use crate::features::memory_read::service::{
-    self as bridge, request_staff_boost_from_local_app_data, DumpWaitConfig, StaffBoostResult,
-};
-use crate::features::player::boost_gate;
+use crate::features::memory_read::service::{self as bridge, DumpWaitConfig};
 
 use super::assignment_optimizer::{
     CoachRequirement, StaffAssignmentAction, StaffAssignmentEvidence, StaffAssignmentJobSource,
@@ -24,15 +21,21 @@ use super::assignment_targets::{
     self, StaffAssignmentTarget, StaffAssignmentTargetInput, StaffAssignmentTargetTeam,
     StaffAssignmentTargets,
 };
+use super::boost_batch::{self, MyStaffBoostProgress, MyStaffBoostResult};
 use super::filter::{self, FilterAst, FilterRule};
 use super::fm_changes;
 use super::query::{
     self, SortDir, SortField, StaffDetail, StaffOrderCache, StaffPage, StaffPageState,
     StaffRoleScore, StaffScope, StaffSearchRequest, StaffShortlistMetadata, StaffSummary,
 };
-use super::service::{
-    self, PreparedStaffBoost, StaffBoostBatchContext, StaffBoostError, VerifiedStaffBoost,
-};
+use super::service::{StaffBoostError, VerifiedStaffBoost};
+
+#[cfg(test)]
+use super::service::{self, PreparedStaffBoost};
+#[cfg(test)]
+use crate::features::memory_read::service::StaffBoostResult;
+#[cfg(test)]
+use crate::features::player::boost_gate;
 
 #[derive(Deserialize)]
 pub struct StaffFilterRuleInput {
@@ -883,13 +886,41 @@ impl From<VerifiedStaffBoost> for StaffBoostResultDto {
     }
 }
 
+impl From<MyStaffBoostProgress> for MyStaffBoostProgressDto {
+    fn from(progress: MyStaffBoostProgress) -> Self {
+        Self {
+            processed: progress.processed,
+            total: progress.total,
+            updated: progress.updated,
+            skipped: progress.skipped,
+            failed: progress.failed,
+        }
+    }
+}
+
+impl From<MyStaffBoostResult> for MyStaffBoostResultDto {
+    fn from(result: MyStaffBoostResult) -> Self {
+        Self {
+            updated: result.updated,
+            skipped: result.skipped,
+            failed: result.failed,
+            recovery_required: result.recovery_required,
+            recovery_message: result.recovery_message,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn boost_staff_current_ability(
     uid: i64,
     db: State<'_, Db>,
 ) -> Result<StaffBoostResultDto, StaffBoostError> {
     let db = db.inner().clone();
-    blocking::run(move || execute_staff_boost_with(uid, &db, request_local_staff_boost)).await
+    blocking::run(move || {
+        boost_batch::execute_staff_boost(uid, &db, boost_batch::request_local_staff_boost)
+            .map(StaffBoostResultDto::from)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -899,15 +930,18 @@ pub async fn boost_my_staff_current_ability(
 ) -> Result<MyStaffBoostResultDto, StaffBoostError> {
     let db = db.inner().clone();
     blocking::run(move || {
-        execute_my_staff_boost_with_progress(&db, request_local_staff_boost, move |progress| {
-            match on_progress.send(progress) {
+        boost_batch::execute_my_staff_boost(
+            &db,
+            boost_batch::request_local_staff_boost,
+            move |progress| match on_progress.send(progress.into()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("My Staff boost progress delivery failed: {error}");
                     false
                 }
-            }
-        })
+            },
+        )
+        .map(Into::into)
     })
     .await
 }
@@ -923,167 +957,23 @@ where
     execute_my_staff_boost_with_progress(db, request_bridge_boost, |_| true)
 }
 
+#[cfg(test)]
 fn execute_my_staff_boost_with_progress<F, R>(
     db: &Db,
     request_bridge_boost: F,
-    on_progress: R,
-) -> Result<MyStaffBoostResultDto, StaffBoostError>
-where
-    F: FnMut(&PreparedStaffBoost) -> Result<StaffBoostResult, StaffBoostError>,
-    R: FnMut(MyStaffBoostProgressDto) -> bool,
-{
-    let boost_guard =
-        boost_gate::acquire_boost_gate().map_err(|message| StaffBoostError::Bridge {
-            kind: "inProgress".to_string(),
-            message,
-        })?;
-    execute_my_staff_boost_under_guard(db, &boost_guard, request_bridge_boost, on_progress)
-}
-
-pub(crate) fn boost_my_staff_current_ability_under_guard<R>(
-    db: &Db,
-    guard: &boost_gate::BoostGuard,
-    on_progress: R,
-) -> Result<MyStaffBoostResultDto, StaffBoostError>
-where
-    R: FnMut(MyStaffBoostProgressDto) -> bool,
-{
-    execute_my_staff_boost_under_guard(db, guard, request_local_staff_boost, on_progress)
-}
-
-fn execute_my_staff_boost_under_guard<F, R>(
-    db: &Db,
-    _guard: &boost_gate::BoostGuard,
-    mut request_bridge_boost: F,
     mut on_progress: R,
 ) -> Result<MyStaffBoostResultDto, StaffBoostError>
 where
     F: FnMut(&PreparedStaffBoost) -> Result<StaffBoostResult, StaffBoostError>,
     R: FnMut(MyStaffBoostProgressDto) -> bool,
 {
-    let (context, staff_uids) = capture_my_staff_boost_cohort(db)?;
-    let mut result = MyStaffBoostResultDto {
-        updated: 0,
-        skipped: 0,
-        failed: 0,
-        recovery_required: false,
-        recovery_message: None,
-    };
-    let total = staff_uids.len();
-    report_my_staff_boost_progress(&mut on_progress, &result, total);
-
-    for uid in staff_uids {
-        let prepared = match prepare_my_staff_boost(db, uid, &context) {
-            Ok(prepared) => prepared,
-            Err(StaffBoostError::Eligibility { ref kind, .. })
-                if kind == "currentAbilityAtLimit" =>
-            {
-                result.skipped += 1;
-                report_my_staff_boost_progress(&mut on_progress, &result, total);
-                continue;
-            }
-            Err(error) => return my_staff_recovery_result(db, &context, result, error),
-        };
-
-        match request_bridge_boost(&prepared) {
-            Ok(bridge_result) => {
-                let reconciled = {
-                    let mut conn = db.0.lock().map_err(|_| StaffBoostError::SnapshotSync {
-                        message:
-                            "FM changed, but the local database is unavailable. Load Data again."
-                                .to_string(),
-                    })?;
-                    service::reconcile_verified_boost(&mut conn, &prepared, bridge_result)
-                };
-                match reconciled {
-                    Ok(_) => result.updated += 1,
-                    Err(error) => return my_staff_recovery_result(db, &context, result, error),
-                }
-            }
-            Err(StaffBoostError::LiveValue { .. }) => {
-                result.failed += 1;
-            }
-            Err(error @ StaffBoostError::Bridge { .. }) => return Err(error),
-            Err(error) => return my_staff_recovery_result(db, &context, result, error),
-        }
-        report_my_staff_boost_progress(&mut on_progress, &result, total);
-    }
-
-    Ok(result)
+    boost_batch::execute_my_staff_boost(db, request_bridge_boost, |progress| {
+        on_progress(progress.into())
+    })
+    .map(Into::into)
 }
 
-fn capture_my_staff_boost_cohort(
-    db: &Db,
-) -> Result<(StaffBoostBatchContext, Vec<i64>), StaffBoostError> {
-    let conn = db.0.lock().map_err(|_| StaffBoostError::Eligibility {
-        kind: "databaseUnavailable".to_string(),
-        message: "could not read the current snapshot for this My Staff boost".to_string(),
-    })?;
-    let context = service::capture_boost_context(&conn)?;
-    let staff_uids = query::list_my_staff_uids(&conn, context.save_id, context.snapshot_id)
-        .map_err(|message| StaffBoostError::Eligibility {
-            kind: "database".to_string(),
-            message,
-        })?
-        .ok_or_else(|| StaffBoostError::Eligibility {
-            kind: "managedClubRequired".to_string(),
-            message: "Select your managed club in Settings before boosting My Staff.".to_string(),
-        })?;
-    Ok((context, staff_uids))
-}
-
-fn prepare_my_staff_boost(
-    db: &Db,
-    uid: i64,
-    expected_context: &StaffBoostBatchContext,
-) -> Result<PreparedStaffBoost, StaffBoostError> {
-    let conn = db.0.lock().map_err(|_| StaffBoostError::Eligibility {
-        kind: "databaseUnavailable".to_string(),
-        message: "could not read the current snapshot for this My Staff boost".to_string(),
-    })?;
-    if !service::boost_context_matches(&conn, expected_context)? {
-        return Err(StaffBoostError::SnapshotSync {
-            message:
-                "The active save or snapshot changed. Load Data again before continuing the My Staff boost."
-                    .to_string(),
-        });
-    }
-    service::prepare_current_ability_boost(&conn, uid)
-}
-
-fn report_my_staff_boost_progress<R>(
-    on_progress: &mut R,
-    result: &MyStaffBoostResultDto,
-    total: usize,
-) where
-    R: FnMut(MyStaffBoostProgressDto) -> bool,
-{
-    let _ = on_progress(MyStaffBoostProgressDto {
-        processed: result.updated + result.skipped + result.failed,
-        total,
-        updated: result.updated,
-        skipped: result.skipped,
-        failed: result.failed,
-    });
-}
-
-fn my_staff_recovery_result(
-    db: &Db,
-    context: &StaffBoostBatchContext,
-    mut result: MyStaffBoostResultDto,
-    error: StaffBoostError,
-) -> Result<MyStaffBoostResultDto, StaffBoostError> {
-    let conn = db.0.lock().map_err(|_| StaffBoostError::SnapshotSync {
-        message:
-            "FM may have changed, but the recovery requirement could not be saved. Load Data again."
-                .to_string(),
-    })?;
-    service::require_load_data_for_boost(&conn, &context.recovery_context())?;
-    result.recovery_required = true;
-    result.recovery_message = Some(error.to_string());
-    Ok(result)
-}
-
+#[cfg(test)]
 fn execute_staff_boost_with<F>(
     uid: i64,
     db: &Db,
@@ -1092,62 +982,7 @@ fn execute_staff_boost_with<F>(
 where
     F: FnOnce(&PreparedStaffBoost) -> Result<StaffBoostResult, StaffBoostError>,
 {
-    let _boost_guard =
-        boost_gate::acquire_boost_gate().map_err(|message| StaffBoostError::Bridge {
-            kind: "inProgress".to_string(),
-            message,
-        })?;
-    let prepared = {
-        let conn = db.0.lock().map_err(|_| StaffBoostError::Eligibility {
-            kind: "databaseUnavailable".to_string(),
-            message: "could not read the current snapshot for this staff boost".to_string(),
-        })?;
-        service::prepare_current_ability_boost(&conn, uid)?
-    };
-    let result = match request_bridge_boost(&prepared) {
-        Ok(result) => result,
-        Err(error @ StaffBoostError::SnapshotSync { .. }) => {
-            mark_recovery_required(db, &prepared)?;
-            return Err(error);
-        }
-        Err(error) => return Err(error),
-    };
-    let reconciled = {
-        let mut conn = db.0.lock().map_err(|_| StaffBoostError::SnapshotSync {
-            message: "FM changed, but the local database is unavailable. Load Data again."
-                .to_string(),
-        })?;
-        service::reconcile_verified_boost(&mut conn, &prepared, result)
-    };
-    match reconciled {
-        Ok(result) => Ok(result.into()),
-        Err(error) => {
-            mark_recovery_required(db, &prepared)?;
-            Err(error)
-        }
-    }
-}
-
-fn request_local_staff_boost(
-    prepared: &PreparedStaffBoost,
-) -> Result<StaffBoostResult, StaffBoostError> {
-    request_staff_boost_from_local_app_data(
-        &prepared.source_request_id,
-        prepared.staff_uid,
-        prepared.expected_current_ability as i32,
-        prepared.expected_potential_ability as i32,
-        DumpWaitConfig::default(),
-    )
-    .map_err(service::map_bridge_error)
-}
-
-fn mark_recovery_required(db: &Db, prepared: &PreparedStaffBoost) -> Result<(), StaffBoostError> {
-    let conn = db.0.lock().map_err(|_| StaffBoostError::SnapshotSync {
-        message:
-            "FM may have changed, but the recovery requirement could not be saved. Load Data again."
-                .to_string(),
-    })?;
-    service::require_load_data_for_boost(&conn, &prepared.context())
+    boost_batch::execute_staff_boost(uid, db, request_bridge_boost).map(StaffBoostResultDto::from)
 }
 
 #[cfg(test)]

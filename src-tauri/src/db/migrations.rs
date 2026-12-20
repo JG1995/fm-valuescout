@@ -1190,6 +1190,41 @@ ALTER TABLE saves ADD COLUMN recruitment_scope_json TEXT NOT NULL DEFAULT '[]' C
 );
 ";
 
+/// Save-scoped audit and lifetime accounting for one closed dynamic PA bridge attempt.
+pub const DYNAMIC_PA_ATTEMPTS_V72_SQL: &str = "
+CREATE TABLE dynamic_pa_attempts (
+    attempt_id TEXT NOT NULL CHECK (trim(attempt_id) <> ''),
+    save_id INTEGER NOT NULL REFERENCES saves(id) ON DELETE CASCADE,
+    player_uid INTEGER NOT NULL CHECK (player_uid > 0 AND player_uid <= 4294967295),
+    player_name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('unresolved', 'verified')),
+    pa_increment INTEGER NOT NULL CHECK (pa_increment BETWEEN 1 AND 6),
+    previous_ca INTEGER NOT NULL CHECK (previous_ca BETWEEN 1 AND 200),
+    previous_pa INTEGER NOT NULL CHECK (previous_pa BETWEEN 1 AND 200),
+    target_ca INTEGER NOT NULL CHECK (target_ca BETWEEN 1 AND 200),
+    target_pa INTEGER NOT NULL CHECK (target_pa BETWEEN 1 AND 200),
+    age INTEGER NOT NULL CHECK (age BETWEEN 0 AND 23),
+    minutes INTEGER NOT NULL CHECK (minutes >= 900),
+    raw_rating_percentile INTEGER NOT NULL CHECK (raw_rating_percentile BETWEEN 0 AND 100),
+    adjusted_rating_percentile INTEGER NOT NULL
+        CHECK (adjusted_rating_percentile BETWEEN 0 AND 100),
+    league_shift INTEGER NOT NULL CHECK (league_shift BETWEEN -100 AND 100),
+    snapshot_game_date TEXT,
+    statistics_as_of_date TEXT,
+    source_snapshot_id INTEGER NOT NULL CHECK (source_snapshot_id > 0),
+    source_snapshot_context_token TEXT NOT NULL
+        CHECK (trim(source_snapshot_context_token) <> ''),
+    source_request_id TEXT NOT NULL CHECK (trim(source_request_id) <> ''),
+    created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK (previous_ca <= previous_pa),
+    CHECK (previous_pa - previous_ca BETWEEN 0 AND 2),
+    CHECK (target_pa = previous_pa + pa_increment),
+    CHECK (target_ca = target_pa),
+    PRIMARY KEY (save_id, player_uid, attempt_id)
+);
+";
+
 /// Gives each of the 138 season statistics its own column in place of the JSON object that
 /// repeated every key in every row, and drops the asking-price and import-time columns that
 /// nothing read. This is the checked-in column inventory: a later catalog change needs a
@@ -2284,6 +2319,11 @@ pub fn all() -> &'static [Migration] {
             description: "add_recruitment_scope",
             sql: RECRUITMENT_SCOPE_V71_SQL,
         },
+        Migration {
+            version: 72,
+            description: "create_dynamic_pa_attempts",
+            sql: DYNAMIC_PA_ATTEMPTS_V72_SQL,
+        },
     ]
 }
 
@@ -2625,7 +2665,7 @@ mod tests {
         assert_eq!(
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
                 .expect("read v45 version"),
-            71
+            72
         );
         assert_eq!(
             conn.query_row("SELECT COUNT(*) FROM saves", [], |row| row.get::<_, i64>(0))
@@ -2725,7 +2765,7 @@ mod tests {
         assert_eq!(
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
                 .expect("read v45 version"),
-            71
+            72
         );
         assert_eq!(
             conn.query_row("SELECT COUNT(*) FROM planner_tactic_lanes", [], |row| {
@@ -2750,7 +2790,7 @@ mod tests {
         assert_eq!(
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
                 .expect("read reapplied version"),
-            71
+            72
         );
         assert_eq!(
             tactic::get_tactic(&conn, 1).expect("read preserved tactic"),
@@ -3154,7 +3194,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_player_sort_index_inventory(&conn);
 
         let demo_value_exists: bool = conn
@@ -3272,7 +3312,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_player_sort_index_inventory(&conn);
         assert_eq!(
             conn.query_row(
@@ -3353,7 +3393,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let player_columns = table_columns(&conn, "players");
         assert!(player_columns.contains(&"potential_attributes_json".to_string()));
         assert!(player_columns.contains(&"potential_projection_model_version".to_string()));
@@ -3861,7 +3901,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read migrated version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let settings: Vec<(i64, String, String)> = conn
             .prepare(
                 "SELECT save_id, team, display_name
@@ -4100,7 +4140,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read migrated version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         // Migration 66 keeps the playing time and the statistics, each in its own column.
         type MoneyballRow = (
             Option<i64>,
@@ -4264,7 +4304,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read migrated user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let existing: i64 = conn
             .query_row("SELECT reveal_hidden_information FROM saves", [], |row| {
                 row.get(0)
@@ -4358,7 +4398,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let demo_value_exists: bool = conn
             .query_row(
                 "SELECT EXISTS(
@@ -4428,7 +4468,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         // v39 drops normalized tables
         for table in ["player_role_scores", "player_potential_role_scores"] {
             let exists: bool = conn
@@ -4902,7 +4942,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let (save_name, is_current, primary_club): (String, i32, String) = conn
             .query_row(
                 "SELECT saves.name, snapshots.is_current, managed_club_settings.club_name
@@ -4969,7 +5009,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let rows: Vec<LegacyMoneyballRow> = conn
             .prepare(
                 "SELECT save_id, player_uid, asking_price_kind, asking_price_lower_eur,
@@ -5181,7 +5221,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let primary_club: String = conn
             .query_row(
                 "SELECT club_name FROM managed_club_settings WHERE save_id = ?1",
@@ -5229,7 +5269,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let (class_id, member_count): (i64, i64) = conn
             .query_row(
                 "SELECT class.id, COUNT(member.player_uid)
@@ -5567,7 +5607,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let tactic_table_exists: bool = conn
             .query_row(
                 "SELECT EXISTS(
@@ -5682,7 +5722,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
 
         for table in [
             "player_role_scores",
@@ -6143,7 +6183,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read migrated version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_eq!(
             conn.query_row("SELECT COUNT(*) FROM saves", [], |row| row.get::<_, i64>(0))
                 .expect("count retained saves"),
@@ -6196,7 +6236,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read migrated version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_eq!(
             conn.query_row("SELECT COUNT(*) FROM saves", [], |row| row.get::<_, i64>(0))
                 .expect("count retained saves"),
@@ -6262,7 +6302,7 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("check normalized absence");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_eq!(staff_count, 1);
         assert!(!normalized_exists);
     }
@@ -6534,7 +6574,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user_version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
     }
 
     #[test]
@@ -6568,7 +6608,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let (source_request_id, is_current): (Option<String>, i32) = conn
             .query_row(
                 "SELECT bridge_source_request_id, is_current FROM snapshots WHERE id = ?1",
@@ -6608,7 +6648,7 @@ mod tests {
             let version: i32 = conn
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .expect("read user version");
-            assert_eq!(version, 71, "legacy version {legacy_version}");
+            assert_eq!(version, 72, "legacy version {legacy_version}");
             assert_eq!(
                 table_columns(&conn, "staff").first().map(String::as_str),
                 Some("snapshot_id"),
@@ -6685,7 +6725,7 @@ mod tests {
     fn registers_monotonic_migrations() {
         let migrations = all();
 
-        assert_eq!(migrations.len(), 71);
+        assert_eq!(migrations.len(), 72);
         assert_eq!(migrations[0].version, 1);
         assert_eq!(migrations[0].description, "create_demo_value_table");
         assert_eq!(migrations[0].sql, INITIAL_DEMO_VALUE_SQL);
@@ -6903,7 +6943,7 @@ mod tests {
         assert_eq!(
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
                 .expect("read v45 version"),
-            71
+            72
         );
         let targets = conn
             .prepare(
@@ -7264,7 +7304,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read v42 version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         assert_eq!(table_columns(&conn, "player_role_metrics").len(), 162);
         let row_count: i64 = conn
             .query_row("SELECT COUNT(*) FROM player_role_metrics", [], |row| {
@@ -7981,7 +8021,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         // Complete current rows are copied; a partial row and the complete historical row are not.
         assert_eq!(
             query_json_rows(
@@ -8138,7 +8178,7 @@ mod tests {
         let version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user version");
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let columns = table_columns(&conn, "player_moneyball_stats");
         assert_eq!(
             columns[..6],
@@ -8382,5 +8422,74 @@ mod tests {
             )
             .expect("count chosen slots");
         assert_eq!(chosen, 0);
+    }
+
+    #[test]
+    fn dynamic_pa_attempts_reserve_growth_and_cascade_with_their_save() {
+        let conn = Connection::open_in_memory().expect("open db");
+        conn.pragma_update(None, "foreign_keys", true)
+            .expect("enable foreign keys");
+        apply(&conn).expect("apply migrations");
+        conn.execute(
+            "INSERT INTO saves (id, name, is_active) VALUES (1, 'Save', 1)",
+            [],
+        )
+        .expect("insert save");
+
+        let insert = "INSERT INTO dynamic_pa_attempts (
+                          attempt_id, save_id, player_uid, player_name, status, pa_increment,
+                          previous_ca, previous_pa, target_ca, target_pa, age, minutes,
+                          raw_rating_percentile, adjusted_rating_percentile, league_shift,
+                          snapshot_game_date, statistics_as_of_date, source_snapshot_id,
+                          source_snapshot_context_token, source_request_id
+                      ) VALUES (
+                          ?1, 1, 77, 'Player', ?2, ?3, 150, 150, ?4, ?4, 19, 2400,
+                          92, 96, 4, '2026-12-01', '2026-11-30', 10, 'snapshot-token', 'scan-1'
+                      )";
+        for (attempt, status, increment) in [
+            ("attempt-1", "verified", 4),
+            ("attempt-2", "unresolved", 4),
+            ("attempt-3", "unresolved", 3),
+        ] {
+            conn.execute(insert, params![attempt, status, increment, 150 + increment])
+                .expect("insert attempt");
+        }
+        let reserved: i64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(pa_increment), 0) FROM dynamic_pa_attempts
+                 WHERE save_id = 1 AND player_uid = 77",
+                [],
+                |row| row.get(0),
+            )
+            .expect("sum reserved growth");
+        assert_eq!(reserved, 11);
+
+        conn.execute(
+            "DELETE FROM dynamic_pa_attempts
+             WHERE save_id = 1 AND player_uid = 77 AND attempt_id = 'attempt-3'",
+            [],
+        )
+        .expect("remove proven no-write intent");
+        let reserved: i64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(pa_increment), 0) FROM dynamic_pa_attempts
+                 WHERE save_id = 1 AND player_uid = 77",
+                [],
+                |row| row.get(0),
+            )
+            .expect("sum reserved growth");
+        assert_eq!(reserved, 8);
+
+        assert!(conn
+            .execute(insert, params!["invalid-target", "unresolved", 4, 153],)
+            .is_err());
+        conn.execute("DELETE FROM saves WHERE id = 1", [])
+            .expect("delete save");
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM dynamic_pa_attempts", [], |row| {
+                row.get(0)
+            })
+            .expect("count attempts");
+        assert_eq!(remaining, 0);
     }
 }

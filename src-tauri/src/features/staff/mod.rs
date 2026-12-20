@@ -6,6 +6,7 @@ mod assignment_optimizer_query_tests;
 #[cfg(test)]
 mod assignment_optimizer_tests;
 pub(crate) mod assignment_targets;
+pub(crate) mod boost_batch;
 pub mod commands;
 pub mod filter;
 mod fm_changes;

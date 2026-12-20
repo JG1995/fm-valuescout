@@ -287,6 +287,24 @@ for (const inspectedPage of pages) {
       ).toBeVisible();
     }
 
+    if (inspectedPage.route.includes("#inspection-apply-all-boosts")) {
+      const section = page.getByRole("region", { name: "All boosts" });
+      await section.getByRole("button", { name: "Apply all boosts" }).click();
+      const dialog = page.getByRole("dialog", { name: "Apply all boosts?" });
+      await expect(dialog).toBeVisible();
+      if (
+        inspectedPage.route.includes("#inspection-apply-all-boosts-outcome")
+      ) {
+        await dialog.getByRole("button", { name: "Apply all boosts" }).click();
+        await expect(dialog).toBeHidden();
+        await section.scrollIntoViewIfNeeded();
+        await expect(section.getByText(/^Completed:/)).toBeVisible();
+      } else {
+        await dialog.getByText("How dynamic PA is worked out").click();
+        await expect(dialog.getByText(/^Growth by minutes:/)).toBeVisible();
+      }
+    }
+
     await mkdir(outputDirectory, { recursive: true });
     const screenshotPath = path.join(
       outputDirectory,

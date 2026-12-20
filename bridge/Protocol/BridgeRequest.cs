@@ -35,6 +35,9 @@ public sealed class BridgeRequest
     /// <summary>Closed CA increment: only 1 through 20 is accepted for a CA boost.</summary>
     public int? CurrentAbilityIncrement { get; init; }
 
+    /// <summary>Closed PA increment: only 1 through 6 is accepted for the paired dynamic PA boost.</summary>
+    public int? PotentialAbilityIncrement { get; init; }
+
     /// <summary>Known snapshot Ambition for Wonderkid Mentality; null means do not modify it.</summary>
     public int? ExpectedAmbition { get; init; }
 

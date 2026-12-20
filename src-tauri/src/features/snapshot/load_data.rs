@@ -340,6 +340,7 @@ mod tests {
             players_found,
             error: error.map(str::to_string),
             player_boosts_supported: None,
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: None,
             staff_boost: None,

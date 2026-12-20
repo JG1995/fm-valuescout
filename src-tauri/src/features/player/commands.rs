@@ -3,17 +3,17 @@ use tauri::State;
 
 use crate::blocking;
 use crate::db::Db;
-use crate::features::managed_club::service as managed_club_service;
-use crate::features::memory_read::service::{
-    request_player_boost_from_local_app_data, DumpWaitConfig, PlayerBoostResult,
-};
-use crate::features::planner::squad as planner_squad;
 
-use super::boost_gate;
+use super::boost_batch::{self, SquadPlayerBoostProgress, SquadPlayerBoostResult};
 use super::query::{self, PlayerDetail, PlayerRoleScore};
-use super::service::{
-    self, PlayerBoostContext, PlayerBoostError, PreparedPlayerBoost, VerifiedPlayerBoost,
-};
+use super::service::{self, PlayerBoostError, VerifiedPlayerBoost};
+
+#[cfg(test)]
+use super::boost_gate;
+#[cfg(test)]
+use super::service::PreparedPlayerBoost;
+#[cfg(test)]
+use crate::features::memory_read::service::PlayerBoostResult;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +175,30 @@ impl From<VerifiedPlayerBoost> for PlayerBoostResultDto {
     }
 }
 
+impl From<SquadPlayerBoostProgress> for SquadPlayerBoostProgressDto {
+    fn from(progress: SquadPlayerBoostProgress) -> Self {
+        Self {
+            processed: progress.processed,
+            total: progress.total,
+            updated: progress.updated,
+            skipped: progress.skipped,
+            failed: progress.failed,
+        }
+    }
+}
+
+impl From<SquadPlayerBoostResult> for SquadPlayerBoostResultDto {
+    fn from(result: SquadPlayerBoostResult) -> Self {
+        Self {
+            updated: result.updated,
+            skipped: result.skipped,
+            failed: result.failed,
+            recovery_required: result.recovery_required,
+            recovery_message: result.recovery_message,
+        }
+    }
+}
+
 /// Query key for frontend cache: `["player", uid]` — invalidate with snapshot/save keys
 /// when Load Data or set_active_save runs (wired in a later commit).
 #[tauri::command]
@@ -210,8 +234,16 @@ pub async fn boost_current_ability(
     db: State<'_, Db>,
 ) -> Result<PlayerBoostResultDto, PlayerBoostError> {
     let db = db.inner().clone();
-    blocking::run(move || execute_player_boost(uid, &db, service::prepare_current_ability_boost))
-        .await
+    blocking::run(move || {
+        boost_batch::execute_player_boost(
+            uid,
+            &db,
+            service::prepare_current_ability_boost,
+            boost_batch::request_local_player_boost,
+        )
+        .map(PlayerBoostResultDto::from)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -221,7 +253,13 @@ pub async fn boost_wonderkid_mentality(
 ) -> Result<PlayerBoostResultDto, PlayerBoostError> {
     let db = db.inner().clone();
     blocking::run(move || {
-        execute_player_boost(uid, &db, service::prepare_wonderkid_mentality_boost)
+        boost_batch::execute_player_boost(
+            uid,
+            &db,
+            service::prepare_wonderkid_mentality_boost,
+            boost_batch::request_local_player_boost,
+        )
+        .map(PlayerBoostResultDto::from)
     })
     .await
 }
@@ -233,10 +271,10 @@ pub async fn boost_squad_current_ability(
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError> {
     let db = db.inner().clone();
     blocking::run(move || {
-        execute_squad_current_ability_boost_with_progress(
+        boost_batch::execute_squad_current_ability(
             &db,
-            request_local_player_boost,
-            move |progress| match on_progress.send(progress) {
+            boost_batch::request_local_player_boost,
+            move |progress| match on_progress.send(progress.into()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("squad boost progress delivery failed: {error}");
@@ -244,6 +282,7 @@ pub async fn boost_squad_current_ability(
                 }
             },
         )
+        .map(Into::into)
     })
     .await
 }
@@ -255,10 +294,10 @@ pub async fn boost_squad_wonderkid_mentality(
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError> {
     let db = db.inner().clone();
     blocking::run(move || {
-        execute_squad_wonderkid_mentality_boost_with_progress(
+        boost_batch::execute_squad_wonderkid_mentality(
             &db,
-            request_local_player_boost,
-            move |progress| match on_progress.send(progress) {
+            boost_batch::request_local_player_boost,
+            move |progress| match on_progress.send(progress.into()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("squad boost progress delivery failed: {error}");
@@ -266,18 +305,12 @@ pub async fn boost_squad_wonderkid_mentality(
                 }
             },
         )
+        .map(Into::into)
     })
     .await
 }
 
-fn execute_player_boost(
-    uid: i64,
-    db: &Db,
-    prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
-) -> Result<PlayerBoostResultDto, PlayerBoostError> {
-    execute_player_boost_with(uid, db, prepare, request_local_player_boost)
-}
-
+#[cfg(test)]
 fn execute_player_boost_with<F>(
     uid: i64,
     db: &Db,
@@ -287,30 +320,8 @@ fn execute_player_boost_with<F>(
 where
     F: FnOnce(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
 {
-    let _boost_guard = acquire_player_boost_gate()?;
-    let prepared = prepare_player_boost(uid, db, prepare, None)?;
-    match request_and_reconcile_player_boost(&prepared, db, request_bridge_boost) {
-        Ok(result) => Ok(result),
-        Err(error @ PlayerBoostError::SnapshotSync { .. }) => {
-            mark_player_boost_recovery_required(db, &prepared.context())?;
-            Err(error)
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn request_local_player_boost(
-    prepared: &PreparedPlayerBoost,
-) -> Result<PlayerBoostResult, PlayerBoostError> {
-    request_player_boost_from_local_app_data(
-        &prepared.source_request_id,
-        prepared.player_uid,
-        prepared.expected_current_ability as i32,
-        prepared.expected_potential_ability as i32,
-        prepared.bridge_operation(),
-        DumpWaitConfig::default(),
-    )
-    .map_err(service::map_bridge_error)
+    boost_batch::execute_player_boost(uid, db, prepare, request_bridge_boost)
+        .map(PlayerBoostResultDto::from)
 }
 
 #[cfg(test)]
@@ -319,43 +330,31 @@ fn execute_squad_current_ability_boost_with<F>(
     request_bridge_boost: F,
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
 where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
+    F: FnMut(
+        &PreparedPlayerBoost,
+    )
+        -> Result<crate::features::memory_read::service::PlayerBoostResult, PlayerBoostError>,
 {
-    execute_squad_current_ability_boost_with_progress(db, request_bridge_boost, |_| true)
+    boost_batch::execute_squad_current_ability(db, request_bridge_boost, |_| true).map(Into::into)
 }
 
+#[cfg(test)]
 fn execute_squad_current_ability_boost_with_progress<F, R>(
     db: &Db,
     request_bridge_boost: F,
-    on_progress: R,
+    mut on_progress: R,
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
 where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
+    F: FnMut(
+        &PreparedPlayerBoost,
+    )
+        -> Result<crate::features::memory_read::service::PlayerBoostResult, PlayerBoostError>,
     R: FnMut(SquadPlayerBoostProgressDto) -> bool,
 {
-    execute_squad_player_boost_with(
-        db,
-        service::prepare_squad_current_ability_boost,
-        request_bridge_boost,
-        on_progress,
-    )
-}
-
-pub(crate) fn boost_squad_current_ability_under_guard<R>(
-    db: &Db,
-    guard: &boost_gate::BoostGuard,
-    on_progress: R,
-) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
-where
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    execute_squad_player_boost_under_guard(
-        db,
-        guard,
-        service::prepare_squad_current_ability_boost,
-        request_local_player_boost,
-        on_progress,
-    )
+    boost_batch::execute_squad_current_ability(db, request_bridge_boost, |progress| {
+        on_progress(progress.into())
+    })
+    .map(Into::into)
 }
 
 #[cfg(test)]
@@ -364,282 +363,32 @@ fn execute_squad_wonderkid_mentality_boost_with<F>(
     request_bridge_boost: F,
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
 where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
+    F: FnMut(
+        &PreparedPlayerBoost,
+    )
+        -> Result<crate::features::memory_read::service::PlayerBoostResult, PlayerBoostError>,
 {
-    execute_squad_wonderkid_mentality_boost_with_progress(db, request_bridge_boost, |_| true)
+    boost_batch::execute_squad_wonderkid_mentality(db, request_bridge_boost, |_| true)
+        .map(Into::into)
 }
 
+#[cfg(test)]
 fn execute_squad_wonderkid_mentality_boost_with_progress<F, R>(
     db: &Db,
     request_bridge_boost: F,
-    on_progress: R,
-) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
-where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    execute_squad_player_boost_with(
-        db,
-        service::prepare_wonderkid_mentality_boost,
-        request_bridge_boost,
-        on_progress,
-    )
-}
-
-pub(crate) fn boost_squad_wonderkid_mentality_under_guard<R>(
-    db: &Db,
-    guard: &boost_gate::BoostGuard,
-    on_progress: R,
-) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
-where
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    execute_squad_player_boost_under_guard(
-        db,
-        guard,
-        service::prepare_wonderkid_mentality_boost,
-        request_local_player_boost,
-        on_progress,
-    )
-}
-
-fn execute_squad_player_boost_with<F, R>(
-    db: &Db,
-    prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
-    request_bridge_boost: F,
-    on_progress: R,
-) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
-where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    let boost_guard = acquire_player_boost_gate()?;
-    execute_squad_player_boost_under_guard(
-        db,
-        &boost_guard,
-        prepare,
-        request_bridge_boost,
-        on_progress,
-    )
-}
-
-fn execute_squad_player_boost_under_guard<F, R>(
-    db: &Db,
-    _guard: &boost_gate::BoostGuard,
-    prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
-    mut request_bridge_boost: F,
     mut on_progress: R,
 ) -> Result<SquadPlayerBoostResultDto, PlayerBoostError>
 where
-    F: FnMut(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    let (context, player_uids) = {
-        let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
-            kind: "databaseUnavailable".to_string(),
-            message: "could not read the current snapshot for this squad boost".to_string(),
-        })?;
-        capture_squad_player_boost_cohort(&conn)?
-    };
-    let mut result = SquadPlayerBoostResultDto {
-        updated: 0,
-        skipped: 0,
-        failed: 0,
-        recovery_required: false,
-        recovery_message: None,
-    };
-    let total = player_uids.len();
-    report_squad_player_boost_progress(&mut on_progress, &result, total);
-
-    for uid in player_uids {
-        let prepared = match prepare_player_boost(uid, db, prepare, Some(&context)) {
-            Ok(prepared) => prepared,
-            Err(error) if is_skippable_squad_player_boost_eligibility(&error) => {
-                result.skipped += 1;
-                report_squad_player_boost_progress(&mut on_progress, &result, total);
-                continue;
-            }
-            Err(error) => return recovery_required_result(db, &context, result, error),
-        };
-
-        if let Err(error) = ensure_squad_boost_context_is_current(db, &context) {
-            return recovery_required_result(db, &context, result, error);
-        }
-
-        match request_and_reconcile_player_boost(&prepared, db, |prepared| {
-            request_bridge_boost(prepared)
-        }) {
-            Ok(_) => {
-                result.updated += 1;
-                report_squad_player_boost_progress(&mut on_progress, &result, total);
-            }
-            Err(PlayerBoostError::LiveValue { .. }) => {
-                result.failed += 1;
-                report_squad_player_boost_progress(&mut on_progress, &result, total);
-            }
-            Err(error) => return recovery_required_result(db, &context, result, error),
-        }
-    }
-
-    Ok(result)
-}
-
-fn report_squad_player_boost_progress<R>(
-    on_progress: &mut R,
-    result: &SquadPlayerBoostResultDto,
-    total: usize,
-) where
-    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
-{
-    let progress = SquadPlayerBoostProgressDto {
-        processed: result.updated + result.skipped + result.failed,
-        total,
-        updated: result.updated,
-        skipped: result.skipped,
-        failed: result.failed,
-    };
-    let _ = on_progress(progress);
-}
-
-fn acquire_player_boost_gate() -> Result<boost_gate::BoostGuard, PlayerBoostError> {
-    boost_gate::acquire_boost_gate().map_err(|message| PlayerBoostError::Bridge {
-        kind: "inProgress".to_string(),
-        message,
-    })
-}
-
-fn capture_squad_player_boost_cohort(
-    conn: &rusqlite::Connection,
-) -> Result<(PlayerBoostContext, Vec<i64>), PlayerBoostError> {
-    let context = service::capture_active_player_boost_context(conn)?;
-    let managed_club =
-        managed_club_service::selected_club(conn, context.save_id).map_err(|_| {
-            PlayerBoostError::Eligibility {
-                kind: "database".to_string(),
-                message: "could not read the managed club for this squad boost".to_string(),
-            }
-        })?;
-    if managed_club.is_none() {
-        return Err(PlayerBoostError::Eligibility {
-            kind: "managedClubRequired".to_string(),
-            message: "Select your managed club in Settings before boosting the squad.".to_string(),
-        });
-    }
-    let player_uids =
-        planner_squad::list_squad_player_uids(conn, context.save_id, context.snapshot_id).map_err(
-            |_| PlayerBoostError::Eligibility {
-                kind: "database".to_string(),
-                message: "could not read the current squad for this boost".to_string(),
-            },
-        )?;
-    Ok((context, player_uids))
-}
-
-fn prepare_player_boost(
-    uid: i64,
-    db: &Db,
-    prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
-    expected_context: Option<&PlayerBoostContext>,
-) -> Result<PreparedPlayerBoost, PlayerBoostError> {
-    let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
-        kind: "databaseUnavailable".to_string(),
-        message: "could not read the current snapshot for this player boost".to_string(),
-    })?;
-    if let Some(expected_context) = expected_context {
-        ensure_squad_boost_context(&conn, expected_context)?;
-    }
-    prepare(&conn, uid)
-}
-
-fn ensure_squad_boost_context_is_current(
-    db: &Db,
-    expected_context: &PlayerBoostContext,
-) -> Result<(), PlayerBoostError> {
-    let conn = db.0.lock().map_err(|_| PlayerBoostError::SnapshotSync {
-        message:
-            "The active save or snapshot changed. Load Data again before continuing the squad boost."
-                .to_string(),
-    })?;
-    ensure_squad_boost_context(&conn, expected_context)
-}
-
-fn ensure_squad_boost_context(
-    conn: &rusqlite::Connection,
-    expected_context: &PlayerBoostContext,
-) -> Result<(), PlayerBoostError> {
-    let matches = service::active_player_boost_context_matches(conn, expected_context).map_err(
-        |_| PlayerBoostError::SnapshotSync {
-            message:
-                "The active save or snapshot changed. Load Data again before continuing the squad boost."
-                    .to_string(),
-        },
-    )?;
-    if matches {
-        Ok(())
-    } else {
-        Err(PlayerBoostError::SnapshotSync {
-            message:
-                "The active save or snapshot changed. Load Data again before continuing the squad boost."
-                    .to_string(),
-        })
-    }
-}
-
-fn mark_player_boost_recovery_required(
-    db: &Db,
-    context: &PlayerBoostContext,
-) -> Result<(), PlayerBoostError> {
-    let conn = db.0.lock().map_err(|_| PlayerBoostError::SnapshotSync {
-        message:
-            "FM may have changed, but FM ValueScout could not preserve the recovery requirement. Load Data again."
-                .to_string(),
-    })?;
-    service::require_load_data_for_player_boost(&conn, context)
-}
-
-fn request_and_reconcile_player_boost<F>(
-    prepared: &PreparedPlayerBoost,
-    db: &Db,
-    request_bridge_boost: F,
-) -> Result<PlayerBoostResultDto, PlayerBoostError>
-where
-    F: FnOnce(&PreparedPlayerBoost) -> Result<PlayerBoostResult, PlayerBoostError>,
-{
-    let bridge_result = request_bridge_boost(prepared)?;
-
-    let mut conn = db.0.lock().map_err(|_| PlayerBoostError::SnapshotSync {
-        message:
-            "FM may have changed, but FM ValueScout could not update its snapshot. Load Data again."
-                .to_string(),
-    })?;
-    service::reconcile_verified_boost(&mut conn, prepared, bridge_result)
-        .map(PlayerBoostResultDto::from)
-}
-
-fn is_skippable_squad_player_boost_eligibility(error: &PlayerBoostError) -> bool {
-    matches!(
-        error,
-            PlayerBoostError::Eligibility { kind, .. }
-            if matches!(
-                kind.as_str(),
-                "unknownAge"
-                    | "ageIneligible"
-                    | "currentAbilityAtLimit"
-                    | "noEligibleMentality"
-            )
+    F: FnMut(
+        &PreparedPlayerBoost,
     )
-}
-
-fn recovery_required_result(
-    db: &Db,
-    context: &PlayerBoostContext,
-    mut result: SquadPlayerBoostResultDto,
-    error: PlayerBoostError,
-) -> Result<SquadPlayerBoostResultDto, PlayerBoostError> {
-    mark_player_boost_recovery_required(db, context)?;
-    result.recovery_required = true;
-    result.recovery_message = Some(error.to_string());
-    Ok(result)
+        -> Result<crate::features::memory_read::service::PlayerBoostResult, PlayerBoostError>,
+    R: FnMut(SquadPlayerBoostProgressDto) -> bool,
+{
+    boost_batch::execute_squad_wonderkid_mentality(db, request_bridge_boost, |progress| {
+        on_progress(progress.into())
+    })
+    .map(Into::into)
 }
 
 #[cfg(test)]
@@ -655,6 +404,7 @@ mod tests {
         PlayerBoostRequestError, PlayerBoostResult, OPERATION_BOOST_CURRENT_ABILITY,
     };
     use crate::features::player::boost_gate::BOOST_TEST_GATE as PLAYER_BOOST_TEST_GATE;
+    use crate::features::player::service::PreparedBoostOperation;
     use crate::features::snapshot::commands as snapshot_commands;
     use crate::features::snapshot::ingest::ingest_dump_file;
     use crate::features::snapshot::service as snapshot_service;
@@ -770,6 +520,7 @@ mod tests {
             previous_current_ability: Some(150),
             current_ability: Some(160),
             potential_ability: Some(170),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,
@@ -779,14 +530,26 @@ mod tests {
         }
     }
 
+    fn ca_increment(prepared: &PreparedPlayerBoost) -> Option<i32> {
+        match prepared.operation {
+            PreparedBoostOperation::CurrentAbility { increment, .. } => Some(increment),
+            PreparedBoostOperation::DynamicPa { .. }
+            | PreparedBoostOperation::WonderkidMentality(_) => None,
+        }
+    }
+
     fn verified_ca_result_for(prepared: &PreparedPlayerBoost) -> PlayerBoostResult {
+        let PreparedBoostOperation::CurrentAbility { target, .. } = prepared.operation else {
+            panic!("a CA result needs a prepared CA boost");
+        };
         PlayerBoostResult {
             operation: OPERATION_BOOST_CURRENT_ABILITY.to_string(),
             outcome: "verified".to_string(),
             rollback: "not-needed".to_string(),
             previous_current_ability: Some(prepared.expected_current_ability as i32),
-            current_ability: prepared.target_current_ability.map(|value| value as i32),
+            current_ability: Some(target as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,
@@ -797,6 +560,9 @@ mod tests {
     }
 
     fn verified_wonderkid_result_for(prepared: &PreparedPlayerBoost) -> PlayerBoostResult {
+        let PreparedBoostOperation::WonderkidMentality(expected) = prepared.operation else {
+            panic!("a Wonderkid result needs a prepared Wonderkid boost");
+        };
         let target =
             |value: Option<i64>| value.map(|value| if value <= 10 { 11 } else { value as i32 });
 
@@ -807,12 +573,13 @@ mod tests {
             previous_current_ability: Some(prepared.expected_current_ability as i32),
             current_ability: Some(prepared.expected_current_ability as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
-            previous_ambition: prepared.expected_ambition.map(|value| value as i32),
-            ambition: target(prepared.expected_ambition),
-            previous_professionalism: prepared.expected_professionalism.map(|value| value as i32),
-            professionalism: target(prepared.expected_professionalism),
-            previous_determination: prepared.expected_determination.map(|value| value as i32),
-            determination: target(prepared.expected_determination),
+            previous_potential_ability: None,
+            previous_ambition: expected.ambition.map(|value| value as i32),
+            ambition: target(expected.ambition),
+            previous_professionalism: expected.professionalism.map(|value| value as i32),
+            professionalism: target(expected.professionalism),
+            previous_determination: expected.determination.map(|value| value as i32),
+            determination: target(expected.determination),
         }
     }
 
@@ -866,7 +633,7 @@ mod tests {
             &db,
             service::prepare_current_ability_boost,
             |prepared| {
-                assert_eq!(prepared.current_ability_increment, Some(10));
+                assert_eq!(ca_increment(prepared), Some(10));
                 assert!(
                     db.0.try_lock().is_ok(),
                     "the database lock must not cover the bridge request"
@@ -1042,7 +809,7 @@ mod tests {
             }
             bridge_calls
                 .borrow_mut()
-                .push((prepared.player_uid, prepared.current_ability_increment));
+                .push((prepared.player_uid, ca_increment(prepared)));
             Ok(verified_ca_result_for(prepared))
         })
         .expect("boost the frozen squad cohort");
@@ -1207,7 +974,7 @@ mod tests {
                 ));
             }
             bridge_calls.borrow_mut().push(prepared.player_uid);
-            assert_eq!(prepared.current_ability_increment, None);
+            assert_eq!(ca_increment(prepared), None);
             Ok(verified_wonderkid_result_for(prepared))
         })
         .expect("apply Wonderkid Mentality to the frozen squad cohort");

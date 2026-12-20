@@ -72,6 +72,43 @@ public sealed class BridgeStatusSerializationTests
     }
 
     [Fact]
+    public void Serialize_dynamic_pa_status_advertises_the_named_operation_and_both_abilities()
+    {
+        var json = StatusWriter.Serialize(
+            new BridgeStatus
+            {
+                ProtocolVersion = BridgeProtocol.ProtocolVersion,
+                PluginVersion = "0.1.0",
+                State = BridgeProtocol.StateReady,
+                UpdatedAtUtc = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero),
+                GamePluginModulePresent = true,
+                GameAssemblyModulePresent = true,
+                RequestId = "boost-dynamic-pa-1",
+                DynamicPaBoostsSupported = true,
+                PlayerBoost = new PlayerBoostResult
+                {
+                    Operation = BridgeProtocol.OperationBoostDynamicPa,
+                    Outcome = "verified",
+                    Rollback = "not-needed",
+                    PreviousCurrentAbility = 148,
+                    CurrentAbility = 154,
+                    PreviousPotentialAbility = 150,
+                    PotentialAbility = 154,
+                },
+            });
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("dynamicPaBoostsSupported").GetBoolean());
+        var result = root.GetProperty("playerBoost");
+        Assert.Equal(BridgeProtocol.OperationBoostDynamicPa, result.GetProperty("operation").GetString());
+        Assert.Equal(150, result.GetProperty("previousPotentialAbility").GetInt32());
+        Assert.Equal(154, result.GetProperty("potentialAbility").GetInt32());
+        Assert.DoesNotContain("address", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("uid", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Serialize_staff_boost_status_exposes_only_sanitized_verified_values()
     {
         var json = StatusWriter.Serialize(

@@ -65,6 +65,7 @@ public static class StatusWriter
             PlayersFound = status.PlayersFound,
             Error = "scan failed unexpectedly",
             PlayerBoostsSupported = status.PlayerBoostsSupported,
+            DynamicPaBoostsSupported = status.DynamicPaBoostsSupported,
             StaffBoostsSupported = status.StaffBoostsSupported,
             PlayerBoost = status.PlayerBoost,
             StaffBoost = status.StaffBoost,

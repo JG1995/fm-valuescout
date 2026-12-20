@@ -2,6 +2,7 @@ import { ChevronsUp, Sprout } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button/button";
 import { Modal } from "@/components/ui/modal/modal";
+import { SQUAD_CA_BOOST_RULES } from "@/utils/boost-rules";
 import type {
   SquadPlayerBoostProgress,
   SquadPlayerBoostResult,
@@ -196,11 +197,22 @@ function SquadPlayerBoost({
                 <>
                   <li>
                     Each player gains the gap between CA and PA, divided by the
-                    seasons left through age 25 and rounded up.
+                    seasons left through age {SQUAD_CA_BOOST_RULES.peakAge} and
+                    rounded up.
                   </li>
-                  <li>Players aged 25 to 28 count as one season left.</li>
-                  <li>No player gains more than +20 CA.</li>
-                  <li>Players aged 29 or older are skipped.</li>
+                  <li>
+                    Players aged {SQUAD_CA_BOOST_RULES.peakAge} to{" "}
+                    {SQUAD_CA_BOOST_RULES.ageLimit - 1} count as one season
+                    left.
+                  </li>
+                  <li>
+                    No player gains more than +
+                    {SQUAD_CA_BOOST_RULES.maxIncrement} CA.
+                  </li>
+                  <li>
+                    Players aged {SQUAD_CA_BOOST_RULES.ageLimit} or older are
+                    skipped.
+                  </li>
                   <li>Run it once a season.</li>
                 </>
               ) : (

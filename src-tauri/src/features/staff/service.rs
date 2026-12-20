@@ -10,7 +10,7 @@ const MIN_ABILITY: i64 = 1;
 const MAX_ABILITY: i64 = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedStaffBoost {
+pub(crate) struct PreparedStaffBoost {
     pub(super) snapshot_id: i64,
     pub(super) snapshot_context_token: String,
     pub(super) save_id: i64,
@@ -56,7 +56,7 @@ impl PreparedStaffBoost {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct VerifiedStaffBoost {
+pub(crate) struct VerifiedStaffBoost {
     pub(super) snapshot_id: i64,
     pub(super) operation: String,
     pub(super) previous_current_ability: i64,

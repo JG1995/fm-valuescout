@@ -19,6 +19,8 @@ public sealed class PlayerBoostResult
 
     public int? PotentialAbility { get; init; }
 
+    public int? PreviousPotentialAbility { get; init; }
+
     public int? PreviousAmbition { get; init; }
 
     public int? Ambition { get; init; }

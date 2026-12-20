@@ -154,6 +154,17 @@ impl LeagueAdjustment {
         Ok(Self(Strengths::read(conn, save_id, snapshot_id)?))
     }
 
+    /// The adjustment for a rule that always compares league strengths, regardless of whether
+    /// Moneyball displays adjusted scores for this save.
+    pub(crate) fn load_required(conn: &Connection, snapshot_id: i64) -> Result<Self, String> {
+        let save_id = snapshot_save_id(conn, snapshot_id)?;
+        Ok(Self(Strengths::read(conn, save_id, snapshot_id)?))
+    }
+
+    pub(crate) fn has_baseline(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// The league the save's current snapshot adjusts scores to, whether or not the
     /// adjustment is on. None when that snapshot has no fully measured league.
     pub(crate) fn reference_division(
@@ -548,6 +559,15 @@ mod tests {
             LeagueAdjustment::reference_division(&conn, save_id).expect("reference"),
             Some("Top".to_owned())
         );
+    }
+
+    #[test]
+    fn a_required_adjustment_ignores_the_moneyball_display_preference() {
+        let (conn, save_id, snapshot_id) = fixture();
+        set_enabled(&conn, save_id, false).expect("turn off");
+        let league = LeagueAdjustment::load_required(&conn, snapshot_id).expect("load");
+
+        assert_eq!(league.shift(Some("Weak")), -30);
     }
 
     #[test]

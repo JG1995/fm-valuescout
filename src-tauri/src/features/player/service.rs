@@ -4,11 +4,15 @@ use serde_json::{Map, Value};
 
 use crate::features::memory_read::service::{
     PlayerBoostOperation, PlayerBoostRequestError, PlayerBoostResult as BridgePlayerBoostResult,
-    OPERATION_BOOST_CURRENT_ABILITY, OPERATION_WONDERKID_MENTALITY,
+    OPERATION_BOOST_CURRENT_ABILITY, OPERATION_BOOST_DYNAMIC_PA, OPERATION_WONDERKID_MENTALITY,
 };
+
+use super::dynamic_pa::{self, DynamicPaEvidence, DynamicPaInput, NewDynamicAttempt};
 
 const MIN_ABILITY: i64 = 1;
 const MAX_ABILITY: i64 = 200;
+/// The age from which no CA boost applies.
+const CA_BOOST_AGE_LIMIT: i64 = 29;
 const SQUAD_BOOST_PEAK_AGE: i64 = 25;
 const SQUAD_BOOST_MAX_INCREMENT: i64 = 20;
 const MENTALITY_ELIGIBILITY_MAXIMUM: i64 = 10;
@@ -16,7 +20,7 @@ const MENTALITY_TARGET_MINIMUM: i64 = 11;
 const MENTALITY_TARGET_MAXIMUM: i64 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedPlayerBoost {
+pub(crate) struct PreparedPlayerBoost {
     pub(super) snapshot_id: i64,
     pub(super) snapshot_context_token: String,
     pub(super) save_id: i64,
@@ -25,11 +29,30 @@ pub(super) struct PreparedPlayerBoost {
     pub(super) player_uid: u32,
     pub(super) expected_current_ability: i64,
     pub(super) expected_potential_ability: i64,
-    pub(super) current_ability_increment: Option<i32>,
-    pub(super) target_current_ability: Option<i64>,
-    pub(super) expected_ambition: Option<i64>,
-    pub(super) expected_professionalism: Option<i64>,
-    pub(super) expected_determination: Option<i64>,
+    pub(super) operation: PreparedBoostOperation,
+}
+
+/// The one closed bridge operation a prepared boost requests, with the values Rust derived
+/// for it from the snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreparedBoostOperation {
+    CurrentAbility {
+        increment: i32,
+        target: i64,
+    },
+    /// Raises PA by `increment` to `target` and CA to the same `target`.
+    DynamicPa {
+        increment: i32,
+        target: i64,
+    },
+    WonderkidMentality(MentalitySnapshot),
+}
+
+/// A dynamic PA award ready for the bridge, with the ledger intent to persist first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PreparedDynamicPaBoost {
+    pub(super) boost: PreparedPlayerBoost,
+    pub(super) attempt: NewDynamicAttempt,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,27 +76,52 @@ impl PreparedPlayerBoost {
     }
 
     pub(super) fn bridge_operation(&self) -> PlayerBoostOperation {
-        match self.current_ability_increment {
-            Some(increment) => PlayerBoostOperation::CurrentAbility { increment },
-            None => PlayerBoostOperation::WonderkidMentality {
-                expected_ambition: self.expected_ambition.map(|value| value as i32),
-                expected_professionalism: self.expected_professionalism.map(|value| value as i32),
-                expected_determination: self.expected_determination.map(|value| value as i32),
-            },
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { increment, .. } => {
+                PlayerBoostOperation::CurrentAbility { increment }
+            }
+            PreparedBoostOperation::DynamicPa { increment, .. } => {
+                PlayerBoostOperation::DynamicPa { increment }
+            }
+            PreparedBoostOperation::WonderkidMentality(expected) => {
+                PlayerBoostOperation::WonderkidMentality {
+                    expected_ambition: expected.ambition.map(|value| value as i32),
+                    expected_professionalism: expected.professionalism.map(|value| value as i32),
+                    expected_determination: expected.determination.map(|value| value as i32),
+                }
+            }
         }
     }
 
     fn operation_name(&self) -> &'static str {
-        if self.current_ability_increment.is_some() {
-            OPERATION_BOOST_CURRENT_ABILITY
-        } else {
-            OPERATION_WONDERKID_MENTALITY
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { .. } => OPERATION_BOOST_CURRENT_ABILITY,
+            PreparedBoostOperation::DynamicPa { .. } => OPERATION_BOOST_DYNAMIC_PA,
+            PreparedBoostOperation::WonderkidMentality(_) => OPERATION_WONDERKID_MENTALITY,
+        }
+    }
+
+    /// The CA the bridge must read back once the operation is applied.
+    fn result_current_ability(&self) -> i64 {
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { target, .. }
+            | PreparedBoostOperation::DynamicPa { target, .. } => target,
+            PreparedBoostOperation::WonderkidMentality(_) => self.expected_current_ability,
+        }
+    }
+
+    /// The PA the bridge must read back once the operation is applied.
+    fn result_potential_ability(&self) -> i64 {
+        match self.operation {
+            PreparedBoostOperation::DynamicPa { target, .. } => target,
+            PreparedBoostOperation::CurrentAbility { .. }
+            | PreparedBoostOperation::WonderkidMentality(_) => self.expected_potential_ability,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct VerifiedPlayerBoost {
+pub(crate) struct VerifiedPlayerBoost {
     pub(super) snapshot_id: i64,
     pub(super) operation: String,
     pub(super) previous_current_ability: Option<i64>,
@@ -177,10 +225,12 @@ fn prepare_current_ability_boost_with(
             "player age is invalid; Load Data again",
         ));
     }
-    if age >= 29 {
+    if age >= CA_BOOST_AGE_LIMIT {
         return Err(eligibility_error(
             "ageIneligible",
-            "current ability boosts are unavailable for players aged 29 or older",
+            format!(
+                "current ability boosts are unavailable for players aged {CA_BOOST_AGE_LIMIT} or older"
+            ),
         ));
     }
 
@@ -205,11 +255,10 @@ fn prepare_current_ability_boost_with(
         player_uid: player.uid,
         expected_current_ability: player.current_ability,
         expected_potential_ability: player.potential_ability,
-        current_ability_increment: Some(increment as i32),
-        target_current_ability: Some(target),
-        expected_ambition: None,
-        expected_professionalism: None,
-        expected_determination: None,
+        operation: PreparedBoostOperation::CurrentAbility {
+            increment: increment as i32,
+            target,
+        },
     })
 }
 
@@ -246,12 +295,119 @@ pub(super) fn prepare_wonderkid_mentality_boost(
         player_uid: player.uid,
         expected_current_ability: player.current_ability,
         expected_potential_ability: player.potential_ability,
-        current_ability_increment: None,
-        target_current_ability: None,
-        expected_ambition: mentality.ambition,
-        expected_professionalism: mentality.professionalism,
-        expected_determination: mentality.determination,
+        operation: PreparedBoostOperation::WonderkidMentality(mentality),
     })
+}
+
+/// Apply all boosts' dynamic PA growth for a player at or within two points of PA: the award
+/// `dynamic_pa::calculate` derives from his current-snapshot season evidence, and the ledger
+/// intent that must be persisted before the bridge is asked.
+pub(super) fn prepare_dynamic_pa_boost(
+    conn: &Connection,
+    evidence: &DynamicPaEvidence,
+    uid: i64,
+) -> Result<PreparedDynamicPaBoost, PlayerBoostError> {
+    let player = capture_player(conn, uid)?;
+    validate_ability_snapshot(&player)?;
+    let facts = dynamic_pa::player_evidence(
+        conn,
+        evidence,
+        player.save_id,
+        player.snapshot_id,
+        i64::from(player.uid),
+    )
+    .map_err(|error| eligibility_error("database", error))?;
+    let input = DynamicPaInput {
+        age: player.age,
+        previous_ca: player.current_ability,
+        previous_pa: player.potential_ability,
+        minutes: facts.minutes,
+        raw_rating_percentile: facts.raw_rating_percentile,
+        league_shift: facts.league_shift,
+        reserved_pa: facts.reserved_pa,
+    };
+    let award = dynamic_pa::calculate(input)
+        .map_err(|_| {
+            eligibility_error(
+                "invalidSnapshot",
+                "snapshot ability values are invalid; Load Data again",
+            )
+        })?
+        .ok_or_else(|| {
+            eligibility_error(
+                "dynamicPaIneligible",
+                "no dynamic PA growth for this player's age, abilities, and season",
+            )
+        })?;
+
+    let attempt = NewDynamicAttempt {
+        save_id: player.save_id,
+        player_uid: i64::from(player.uid),
+        player_name: facts.name,
+        pa_increment: award.pa_increment,
+        previous_ca: player.current_ability,
+        previous_pa: player.potential_ability,
+        target_ca: award.target,
+        target_pa: award.target,
+        // An award implies a known age: `calculate` gives none without one.
+        age: player.age.unwrap_or_default(),
+        minutes: facts.minutes,
+        raw_rating_percentile: award.raw_rating_percentile,
+        adjusted_rating_percentile: award.adjusted_rating_percentile,
+        league_shift: facts.league_shift,
+        snapshot_game_date: evidence.snapshot_game_date.clone(),
+        statistics_as_of_date: evidence.statistics_as_of_date.clone(),
+        source_snapshot_id: player.snapshot_id,
+        source_snapshot_context_token: player.snapshot_context_token.clone(),
+        source_request_id: player.source_request_id.clone(),
+    };
+    Ok(PreparedDynamicPaBoost {
+        boost: PreparedPlayerBoost {
+            snapshot_id: player.snapshot_id,
+            snapshot_context_token: player.snapshot_context_token,
+            save_id: player.save_id,
+            save_context_token: player.save_context_token,
+            source_request_id: player.source_request_id,
+            player_uid: player.uid,
+            expected_current_ability: player.current_ability,
+            expected_potential_ability: player.potential_ability,
+            operation: PreparedBoostOperation::DynamicPa {
+                increment: award.pa_increment as i32,
+                target: award.target,
+            },
+        },
+        attempt,
+    })
+}
+
+/// Reserves the award's growth in the ledger while the boost's context is still current, so
+/// a crash after the bridge write cannot release it. Returns the attempt's ID.
+pub(super) fn persist_dynamic_pa_intent(
+    conn: &Connection,
+    prepared: &PreparedDynamicPaBoost,
+) -> Result<String, PlayerBoostError> {
+    if !active_player_boost_context_matches(conn, &prepared.boost.context())? {
+        return Err(snapshot_sync_error(
+            "The active save or snapshot changed. Load Data again before continuing the squad boost.",
+        ));
+    }
+    dynamic_pa::persist_unresolved_intent(conn, &prepared.attempt)
+        .map_err(|error| eligibility_error("database", error))
+}
+
+/// Releases the reservation of an attempt the bridge proved it never wrote.
+pub(super) fn release_dynamic_pa_intent(
+    conn: &Connection,
+    prepared: &PreparedDynamicPaBoost,
+    attempt_id: &str,
+) -> Result<(), PlayerBoostError> {
+    dynamic_pa::remove_unresolved_intent(
+        conn,
+        prepared.attempt.save_id,
+        prepared.attempt.player_uid,
+        attempt_id,
+    )
+    .map_err(database_sync_error)
 }
 
 pub(super) fn map_bridge_error(error: PlayerBoostRequestError) -> PlayerBoostError {
@@ -300,27 +456,80 @@ pub(super) fn reconcile_verified_boost(
     prepared: &PreparedPlayerBoost,
     bridge_result: BridgePlayerBoostResult,
 ) -> Result<VerifiedPlayerBoost, PlayerBoostError> {
+    if matches!(prepared.operation, PreparedBoostOperation::DynamicPa { .. }) {
+        // A paired write is recorded only together with its ledger intent.
+        return Err(unconfirmed_result_error());
+    }
+    reconcile(conn, prepared, bridge_result, |_| Ok(()))
+}
+
+/// Records a verified dynamic PA write: both abilities, the ledger row, and every derived row,
+/// in one transaction.
+pub(super) fn reconcile_verified_dynamic_pa(
+    conn: &mut Connection,
+    prepared: &PreparedDynamicPaBoost,
+    attempt_id: &str,
+    bridge_result: BridgePlayerBoostResult,
+) -> Result<VerifiedPlayerBoost, PlayerBoostError> {
+    reconcile(conn, &prepared.boost, bridge_result, |tx| {
+        dynamic_pa::mark_intent_verified(
+            tx,
+            prepared.attempt.save_id,
+            prepared.attempt.player_uid,
+            attempt_id,
+        )
+        .map_err(database_sync_error)
+    })
+}
+
+fn reconcile(
+    conn: &mut Connection,
+    prepared: &PreparedPlayerBoost,
+    bridge_result: BridgePlayerBoostResult,
+    record_ledger: impl FnOnce(&Transaction<'_>) -> Result<(), PlayerBoostError>,
+) -> Result<VerifiedPlayerBoost, PlayerBoostError> {
     let verified = verify_bridge_result(prepared, bridge_result)?;
     let tx = conn.transaction().map_err(database_sync_error)?;
     let current = load_current_player_state(&tx, prepared)?;
     ensure_current_player_matches_prepared(&current, prepared)?;
 
-    if prepared.current_ability_increment.is_some() {
-        let current_ability = verified
-            .current_ability
-            .ok_or_else(unconfirmed_result_error)?;
-        tx.execute(
-            "UPDATE players SET ca = ?1 WHERE snapshot_id = ?2 AND uid = ?3",
-            params![
-                current_ability,
-                prepared.snapshot_id,
-                i64::from(prepared.player_uid)
-            ],
-        )
-        .map_err(database_sync_error)?;
-    } else {
-        reconcile_mentality(&tx, prepared, &verified, &current)?;
+    match prepared.operation {
+        PreparedBoostOperation::CurrentAbility { .. } => {
+            let current_ability = verified
+                .current_ability
+                .ok_or_else(unconfirmed_result_error)?;
+            tx.execute(
+                "UPDATE players SET ca = ?1 WHERE snapshot_id = ?2 AND uid = ?3",
+                params![
+                    current_ability,
+                    prepared.snapshot_id,
+                    i64::from(prepared.player_uid)
+                ],
+            )
+            .map_err(database_sync_error)?;
+        }
+        PreparedBoostOperation::DynamicPa { .. } => {
+            let (Some(current_ability), Some(potential_ability)) =
+                (verified.current_ability, verified.potential_ability)
+            else {
+                return Err(unconfirmed_result_error());
+            };
+            tx.execute(
+                "UPDATE players SET ca = ?1, pa = ?2 WHERE snapshot_id = ?3 AND uid = ?4",
+                params![
+                    current_ability,
+                    potential_ability,
+                    prepared.snapshot_id,
+                    i64::from(prepared.player_uid)
+                ],
+            )
+            .map_err(database_sync_error)?;
+        }
+        PreparedBoostOperation::WonderkidMentality(expected) => {
+            reconcile_mentality(&tx, prepared, expected, &verified, &current)?;
+        }
     }
+    record_ledger(&tx)?;
 
     crate::features::player_metrics::potential_scores::replace_player(
         &tx,
@@ -528,12 +737,15 @@ fn verify_bridge_result(
     let previous_current_ability = required_result_value(result.previous_current_ability)?;
     let current_ability = required_result_value(result.current_ability)?;
     let potential_ability = required_result_value(result.potential_ability)?;
-    let expected_current_ability = prepared
-        .target_current_ability
-        .unwrap_or(prepared.expected_current_ability);
     if previous_current_ability != prepared.expected_current_ability
-        || current_ability != expected_current_ability
-        || potential_ability != prepared.expected_potential_ability
+        || current_ability != prepared.result_current_ability()
+        || potential_ability != prepared.result_potential_ability()
+    {
+        return Err(unconfirmed_result_error());
+    }
+    if matches!(prepared.operation, PreparedBoostOperation::DynamicPa { .. })
+        && result.previous_potential_ability.map(i64::from)
+            != Some(prepared.expected_potential_ability)
     {
         return Err(unconfirmed_result_error());
     }
@@ -545,38 +757,40 @@ fn verify_bridge_result(
         professionalism,
         previous_determination,
         determination,
-    ) = if prepared.current_ability_increment.is_some() {
-        if result.previous_ambition.is_some()
-            || result.ambition.is_some()
-            || result.previous_professionalism.is_some()
-            || result.professionalism.is_some()
-            || result.previous_determination.is_some()
-            || result.determination.is_some()
-        {
-            return Err(unconfirmed_result_error());
+    ) = match prepared.operation {
+        PreparedBoostOperation::CurrentAbility { .. }
+        | PreparedBoostOperation::DynamicPa { .. } => {
+            if result.previous_ambition.is_some()
+                || result.ambition.is_some()
+                || result.previous_professionalism.is_some()
+                || result.professionalism.is_some()
+                || result.previous_determination.is_some()
+                || result.determination.is_some()
+            {
+                return Err(unconfirmed_result_error());
+            }
+            (None, None, None, None, None, None)
         }
-        (None, None, None, None, None, None)
-    } else {
-        (
-            prepared.expected_ambition,
+        PreparedBoostOperation::WonderkidMentality(expected) => (
+            expected.ambition,
             verify_mentality_result(
-                prepared.expected_ambition,
+                expected.ambition,
                 result.previous_ambition.map(i64::from),
                 result.ambition.map(i64::from),
             )?,
-            prepared.expected_professionalism,
+            expected.professionalism,
             verify_mentality_result(
-                prepared.expected_professionalism,
+                expected.professionalism,
                 result.previous_professionalism.map(i64::from),
                 result.professionalism.map(i64::from),
             )?,
-            prepared.expected_determination,
+            expected.determination,
             verify_mentality_result(
-                prepared.expected_determination,
+                expected.determination,
                 result.previous_determination.map(i64::from),
                 result.determination.map(i64::from),
             )?,
-        )
+        ),
     };
 
     Ok(VerifiedPlayerBoost {
@@ -681,6 +895,7 @@ fn ensure_current_player_matches_prepared(
 fn reconcile_mentality(
     tx: &Transaction<'_>,
     prepared: &PreparedPlayerBoost,
+    expected: MentalitySnapshot,
     verified: &VerifiedPlayerBoost,
     current: &CurrentPlayerState,
 ) -> Result<(), PlayerBoostError> {
@@ -693,26 +908,23 @@ fn reconcile_mentality(
         professionalism: known_mentality_value(&personality, "Professionalism"),
         determination: known_mentality_value(&attributes, "Determination"),
     };
-    if current_mentality.ambition != prepared.expected_ambition
-        || current_mentality.professionalism != prepared.expected_professionalism
-        || current_mentality.determination != prepared.expected_determination
-    {
+    if current_mentality != expected {
         return Err(snapshot_sync_error(
             "FM changed, but the snapshot no longer matches this boost. Load Data again.",
         ));
     }
 
-    if prepared.expected_ambition.is_some() {
+    if expected.ambition.is_some() {
         set_nullable_integer(&mut personality, "Ambition", verified.ambition);
     }
-    if prepared.expected_professionalism.is_some() {
+    if expected.professionalism.is_some() {
         set_nullable_integer(
             &mut personality,
             "Professionalism",
             verified.professionalism,
         );
     }
-    if prepared.expected_determination.is_some() {
+    if expected.determination.is_some() {
         set_nullable_integer(&mut attributes, "Determination", verified.determination);
     }
     let attributes_json = serde_json::to_string(&attributes).map_err(database_sync_error)?;
@@ -814,10 +1026,10 @@ struct CurrentPlayerState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct MentalitySnapshot {
-    ambition: Option<i64>,
-    professionalism: Option<i64>,
-    determination: Option<i64>,
+pub(super) struct MentalitySnapshot {
+    pub(super) ambition: Option<i64>,
+    pub(super) professionalism: Option<i64>,
+    pub(super) determination: Option<i64>,
 }
 
 impl MentalitySnapshot {
@@ -1154,6 +1366,7 @@ mod tests {
             previous_current_ability: Some(previous as i32),
             current_ability: Some(current as i32),
             potential_ability: Some(potential as i32),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,
@@ -1176,6 +1389,7 @@ mod tests {
             previous_current_ability: Some(current_ability as i32),
             current_ability: Some(current_ability as i32),
             potential_ability: Some(potential_ability as i32),
+            previous_potential_ability: None,
             previous_ambition: previous.ambition.map(|value| value as i32),
             ambition: current.ambition.map(|value| value as i32),
             previous_professionalism: previous.professionalism.map(|value| value as i32),
@@ -1244,8 +1458,13 @@ mod tests {
         let prepared = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare CA boost");
 
-        assert_eq!(prepared.current_ability_increment, Some(5));
-        assert_eq!(prepared.target_current_ability, Some(155));
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::CurrentAbility {
+                increment: 5,
+                target: 155
+            }
+        );
         assert_eq!(prepared.source_request_id, "scan-player-1");
         assert_eq!(prepared.expected_current_ability, 150);
         assert_eq!(prepared.expected_potential_ability, 170);
@@ -1268,8 +1487,13 @@ mod tests {
             let prepared = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
                 .expect("prepare CA boost");
 
-            assert_eq!(prepared.current_ability_increment, Some(10));
-            assert_eq!(prepared.target_current_ability, Some(170));
+            assert_eq!(
+                prepared.operation,
+                super::PreparedBoostOperation::CurrentAbility {
+                    increment: 10,
+                    target: 170
+                }
+            );
         }
     }
 
@@ -1380,13 +1604,12 @@ mod tests {
                 .expect("prepare squad CA boost");
 
             assert_eq!(
-                prepared.current_ability_increment,
-                Some(increment),
+                prepared.operation,
+                super::PreparedBoostOperation::CurrentAbility {
+                    increment,
+                    target: ca + i64::from(increment)
+                },
                 "increment for age {age}, CA {ca}, PA {pa}"
-            );
-            assert_eq!(
-                prepared.target_current_ability,
-                Some(ca + i64::from(increment))
             );
         }
 
@@ -1440,7 +1663,10 @@ mod tests {
         let repeated = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare repeat");
         assert_eq!(repeated.expected_current_ability, 155);
-        assert_eq!(repeated.target_current_ability, Some(160));
+        assert!(matches!(
+            repeated.operation,
+            super::PreparedBoostOperation::CurrentAbility { target: 160, .. }
+        ));
         assert_eq!(repeated.source_request_id, "scan-player-1");
     }
 
@@ -1486,9 +1712,14 @@ mod tests {
         let prepared = super::prepare_wonderkid_mentality_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare Wonderkid Mentality");
 
-        assert_eq!(prepared.expected_ambition, Some(10));
-        assert_eq!(prepared.expected_professionalism, Some(11));
-        assert_eq!(prepared.expected_determination, None);
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::WonderkidMentality(super::MentalitySnapshot {
+                ambition: Some(10),
+                professionalism: Some(11),
+                determination: None,
+            })
+        );
         assert_eq!(
             prepared.bridge_operation(),
             super::PlayerBoostOperation::WonderkidMentality {
@@ -1545,9 +1776,14 @@ mod tests {
         let prepared = super::prepare_wonderkid_mentality_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare mixed known and unknown values");
 
-        assert_eq!(prepared.expected_ambition, Some(10));
-        assert_eq!(prepared.expected_professionalism, None);
-        assert_eq!(prepared.expected_determination, None);
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::WonderkidMentality(super::MentalitySnapshot {
+                ambition: Some(10),
+                professionalism: None,
+                determination: None,
+            })
+        );
 
         super::reconcile_verified_boost(
             &mut fixture.conn,
@@ -1879,12 +2115,16 @@ mod tests {
             )),
             super::PlayerBoostError::Bridge { .. }
         ));
-        assert!(matches!(
-            super::map_bridge_error(PlayerBoostRequestError::Unconfirmed(
-                "player boost may have changed FM".to_string(),
-            )),
-            super::PlayerBoostError::SnapshotSync { .. }
-        ));
+        // Dynamic PA keeps its ledger intent only for these uncertain outcomes.
+        for uncertain in [
+            PlayerBoostRequestError::Unconfirmed("player boost may have changed FM".to_string()),
+            PlayerBoostRequestError::Timeout("no terminal bridge status".to_string()),
+        ] {
+            assert!(matches!(
+                super::map_bridge_error(uncertain),
+                super::PlayerBoostError::SnapshotSync { .. }
+            ));
+        }
     }
 
     #[test]

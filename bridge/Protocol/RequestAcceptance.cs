@@ -173,6 +173,7 @@ public static class RequestAcceptance
         {
             BridgeProtocol.OperationFullDump => TryValidateFullDump(request, out rejectReason),
             BridgeProtocol.OperationBoostCurrentAbility => TryValidateBoostCurrentAbility(request, out rejectReason),
+            BridgeProtocol.OperationBoostDynamicPa => TryValidateBoostDynamicPa(request, out rejectReason),
             BridgeProtocol.OperationBoostStaffCurrentAbility => TryValidateBoostStaffCurrentAbility(request, out rejectReason),
             BridgeProtocol.OperationWonderkidMentality => TryValidateWonderkidMentality(request, out rejectReason),
             BridgeProtocol.OperationMoveSquadPlayers => TryValidateSquadMoves(request, out rejectReason),
@@ -227,6 +228,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null)
@@ -307,6 +309,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -351,6 +354,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -450,6 +454,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -535,6 +540,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -586,6 +592,7 @@ public static class RequestAcceptance
             || request.ExpectedCurrentAbility is not null
             || request.ExpectedPotentialAbility is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -626,6 +633,7 @@ public static class RequestAcceptance
 
         if (request.PlayerUid is not null
             || request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null
@@ -659,11 +667,52 @@ public static class RequestAcceptance
             return false;
         }
 
+        if (request.PotentialAbilityIncrement is not null)
+        {
+            rejectReason = "boost-current-ability does not accept potentialAbilityIncrement";
+            return false;
+        }
+
         if (request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null)
         {
             rejectReason = "boost-current-ability does not accept Wonderkid Mentality fields";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateBoostDynamicPa(BridgeRequest request, out string? rejectReason)
+    {
+        if (!TryValidateBoostPreconditions(request, out rejectReason))
+        {
+            return false;
+        }
+
+        if (request.PotentialAbilityIncrement is not (>= 1 and <= 6))
+        {
+            rejectReason = "potentialAbilityIncrement must be 1 through 6 for boost-dynamic-pa";
+            return false;
+        }
+
+        if (request.CurrentAbilityIncrement is not null
+            || request.ExpectedAmbition is not null
+            || request.ExpectedProfessionalism is not null
+            || request.ExpectedDetermination is not null)
+        {
+            rejectReason = "boost-dynamic-pa does not accept single-field boost controls";
+            return false;
+        }
+
+        if (request.ExpectedPotentialAbility is not { } expectedPa
+            || request.ExpectedCurrentAbility is not { } expectedCa
+            || expectedPa >= 200
+            || expectedPa - expectedCa is < 0 or > 2)
+        {
+            rejectReason =
+                "boost-dynamic-pa requires PA below 200 and CA zero through two points below PA";
             return false;
         }
 
@@ -677,7 +726,8 @@ public static class RequestAcceptance
             return false;
         }
 
-        if (request.CurrentAbilityIncrement is not null)
+        if (request.CurrentAbilityIncrement is not null
+            || request.PotentialAbilityIncrement is not null)
         {
             rejectReason = "wonderkid-mentality does not accept currentAbilityIncrement";
             return false;
@@ -774,6 +824,7 @@ public static class RequestAcceptance
             ExpectedCurrentAbility = request.ExpectedCurrentAbility,
             ExpectedPotentialAbility = request.ExpectedPotentialAbility,
             CurrentAbilityIncrement = request.CurrentAbilityIncrement,
+            PotentialAbilityIncrement = request.PotentialAbilityIncrement,
             ExpectedAmbition = request.ExpectedAmbition,
             ExpectedProfessionalism = request.ExpectedProfessionalism,
             ExpectedDetermination = request.ExpectedDetermination,

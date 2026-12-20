@@ -26,6 +26,9 @@ public sealed class BridgeStatus
     /// <summary>Whether this loaded exact FM build has a live candidate index for the two boost actions.</summary>
     public bool? PlayerBoostsSupported { get; init; }
 
+    /// <summary>Whether this plugin accepts the closed paired dynamic PA and CA operation.</summary>
+    public bool? DynamicPaBoostsSupported { get; init; }
+
     /// <summary>Whether this exact FM build has proved staff CA writes and a live staff candidate index.</summary>
     public bool? StaffBoostsSupported { get; init; }
 

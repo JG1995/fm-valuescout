@@ -9,11 +9,28 @@ type ManagedClubBoostIpcArgs = {
 let calls: Array<InvokeArgs | undefined> = [];
 let errorMessage: string | null = null;
 let recoveryRequired = false;
+let dynamicPaUnavailableReason: string | null = null;
+let held: Promise<void> | null = null;
 
 export function resetManagedClubBoostIpcMock() {
   calls = [];
   errorMessage = null;
   recoveryRequired = false;
+  dynamicPaUnavailableReason = null;
+  held = null;
+}
+
+export function setManagedClubBoostDynamicPaUnavailable(reason: string) {
+  dynamicPaUnavailableReason = reason;
+}
+
+/** Holds the next run in its dynamic PA phase until the returned function is called. */
+export function holdManagedClubBoostInDynamicPa() {
+  let release = () => {};
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  return release;
 }
 
 export function setManagedClubBoostError(message: string) {
@@ -59,11 +76,27 @@ export function resolveManagedClubBoostIpcMock(args: InvokeArgs | undefined) {
         recoveryRequired: true,
         recoveryMessage: "Load Data again",
       },
+      dynamicPa: null,
       playerCurrentAbility: null,
       staffCurrentAbility: null,
     });
   }
 
+  return completedRun(onProgress);
+}
+
+async function completedRun(onProgress: ManagedClubBoostIpcArgs["onProgress"]) {
+  if (held) {
+    onProgress?.onmessage?.({
+      phase: "dynamicPa",
+      processed: 1,
+      total: 3,
+      updated: 1,
+      skipped: 0,
+      failed: 0,
+    });
+    await held;
+  }
   onProgress?.onmessage?.({
     phase: "staffCurrentAbility",
     processed: 3,
@@ -72,13 +105,22 @@ export function resolveManagedClubBoostIpcMock(args: InvokeArgs | undefined) {
     skipped: 0,
     failed: 0,
   });
-  return Promise.resolve({
+  const dynamicPaUnavailable = dynamicPaUnavailableReason !== null;
+  return {
     wonderkids: {
       updated: 2,
       skipped: 0,
       failed: 0,
       recoveryRequired: false,
       recoveryMessage: null,
+    },
+    dynamicPa: {
+      updated: dynamicPaUnavailable ? 0 : 2,
+      skipped: dynamicPaUnavailable ? 3 : 1,
+      failed: 0,
+      recoveryRequired: false,
+      recoveryMessage: null,
+      unavailableReason: dynamicPaUnavailableReason,
     },
     playerCurrentAbility: {
       updated: 2,
@@ -94,5 +136,5 @@ export function resolveManagedClubBoostIpcMock(args: InvokeArgs | undefined) {
       recoveryRequired: false,
       recoveryMessage: null,
     },
-  });
+  };
 }

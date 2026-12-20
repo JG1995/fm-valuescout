@@ -2333,6 +2333,22 @@ export async function stubTauriIpc(page: Page, options: SmokeStubOptions = {}) {
             };
           }
 
+          if (cmd === "boost_managed_club") {
+            const batch = (updated, skipped) => ({
+              updated,
+              skipped,
+              failed: 0,
+              recoveryRequired: false,
+              recoveryMessage: null,
+            });
+            return {
+              wonderkids: batch(2, 9),
+              dynamicPa: { ...batch(2, 9), unavailableReason: null },
+              playerCurrentAbility: batch(7, 4),
+              staffCurrentAbility: batch(5, 1),
+            };
+          }
+
           if (cmd === "boost_squad_current_ability") {
             await resolveSquadBoost(args);
             return {

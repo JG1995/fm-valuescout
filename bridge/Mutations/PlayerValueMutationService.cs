@@ -35,6 +35,15 @@ internal readonly record struct PlayerValueMutationResult(
     int? VerifiedValue,
     PlayerValueRollback Rollback);
 
+internal readonly record struct PlayerPaCaMutationResult(
+    bool Succeeded,
+    PlayerValueMutationFailure Failure,
+    int? PreviousCurrentAbility,
+    int? CurrentAbility,
+    int? PreviousPotentialAbility,
+    int? PotentialAbility,
+    PlayerValueRollback Rollback);
+
 /// <summary>
 /// Applies only the four approved player scalar mutations after re-reading their live values.
 /// This service is intentionally internal and has no protocol or arbitrary-address entry point.
@@ -46,6 +55,7 @@ internal sealed class PlayerValueMutationService
     private const string DeterminationKey = "Determination";
     private const int MinPersonalityValue = 1;
     private const int MaxPersonalityValue = 20;
+    private const int MaxAbility = 200;
 
     private readonly IMemoryReader _reader;
     private readonly IMemoryWriter _writer;
@@ -126,6 +136,126 @@ internal sealed class PlayerValueMutationService
             BitConverter.GetBytes((ushort)targetCurrentAbility),
             liveCurrentAbility,
             targetCurrentAbility);
+    }
+
+    /// <summary>
+    /// Applies one closed paired growth operation: PA is raised first, then CA is raised to the
+    /// verified PA. If CA fails and is proven back at its original value, PA is restored too.
+    /// </summary>
+    public PlayerPaCaMutationResult SetPotentialThenCurrentAbility(
+        PersonCandidate player,
+        int expectedCurrentAbility,
+        int expectedPotentialAbility,
+        int potentialAbilityIncrement)
+    {
+        if (!IsPlayer(player))
+        {
+            return FailedPaCa(PlayerValueMutationFailure.InvalidCandidate);
+        }
+
+        if (!PersonScanner.IsValidAbility(expectedCurrentAbility)
+            || !PersonScanner.IsValidAbility(expectedPotentialAbility)
+            || expectedCurrentAbility > expectedPotentialAbility
+            || expectedPotentialAbility - expectedCurrentAbility > 2
+            || expectedPotentialAbility >= MaxAbility
+            || potentialAbilityIncrement is < 1 or > 6)
+        {
+            return FailedPaCa(PlayerValueMutationFailure.InvalidValue);
+        }
+
+        if (!TryAdd(player.BlockAddress, _layout.CurrentAbilityOffset, out var currentAbilityAddress)
+            || !TryAdd(player.BlockAddress, _layout.PotentialAbilityOffset, out var potentialAbilityAddress))
+        {
+            return FailedPaCa(PlayerValueMutationFailure.AddressOverflow);
+        }
+
+        if (!_reader.TryReadUInt16(currentAbilityAddress, out var liveCurrentAbility)
+            || !_reader.TryReadUInt16(potentialAbilityAddress, out var livePotentialAbility))
+        {
+            return FailedPaCa(PlayerValueMutationFailure.ReadFailed);
+        }
+
+        if (!PersonScanner.IsValidAbility(liveCurrentAbility)
+            || !PersonScanner.IsValidAbility(livePotentialAbility)
+            || liveCurrentAbility > livePotentialAbility
+            || livePotentialAbility - liveCurrentAbility > 2)
+        {
+            return FailedPaCa(PlayerValueMutationFailure.InvalidLiveValue);
+        }
+
+        if (liveCurrentAbility != expectedCurrentAbility
+            || livePotentialAbility != expectedPotentialAbility)
+        {
+            return FailedPaCa(
+                PlayerValueMutationFailure.ExpectedValueMismatch,
+                liveCurrentAbility,
+                livePotentialAbility);
+        }
+
+        var targetPotentialAbility = Math.Min(
+            livePotentialAbility + potentialAbilityIncrement,
+            MaxAbility);
+        var targetCurrentAbility = targetPotentialAbility;
+        var potentialMutation = WriteAndVerify(
+            potentialAbilityAddress,
+            BitConverter.GetBytes(livePotentialAbility),
+            BitConverter.GetBytes((ushort)targetPotentialAbility),
+            livePotentialAbility,
+            targetPotentialAbility);
+        if (!potentialMutation.Succeeded)
+        {
+            return new PlayerPaCaMutationResult(
+                Succeeded: false,
+                potentialMutation.Failure,
+                PreviousCurrentAbility: liveCurrentAbility,
+                CurrentAbility: null,
+                PreviousPotentialAbility: livePotentialAbility,
+                PotentialAbility: null,
+                potentialMutation.Rollback);
+        }
+
+        var currentMutation = WriteAndVerify(
+            currentAbilityAddress,
+            BitConverter.GetBytes(liveCurrentAbility),
+            BitConverter.GetBytes((ushort)targetCurrentAbility),
+            liveCurrentAbility,
+            targetCurrentAbility);
+        if (currentMutation.Succeeded)
+        {
+            return new PlayerPaCaMutationResult(
+                Succeeded: true,
+                PlayerValueMutationFailure.None,
+                PreviousCurrentAbility: liveCurrentAbility,
+                CurrentAbility: targetCurrentAbility,
+                PreviousPotentialAbility: livePotentialAbility,
+                PotentialAbility: targetPotentialAbility,
+                PlayerValueRollback.NotNeeded);
+        }
+
+        // PA goes back only once CA is proven at its original value: lowering PA under a CA in
+        // an unknown state could leave CA above PA in FM.
+        var rollback = PlayerValueRollback.Unverified;
+        if (currentMutation.Rollback != PlayerValueRollback.Unverified)
+        {
+            var restorePotential = WriteAndVerify(
+                potentialAbilityAddress,
+                BitConverter.GetBytes(targetPotentialAbility),
+                BitConverter.GetBytes(livePotentialAbility),
+                targetPotentialAbility,
+                livePotentialAbility);
+            rollback = restorePotential.Succeeded
+                ? PlayerValueRollback.Restored
+                : PlayerValueRollback.Unverified;
+        }
+
+        return new PlayerPaCaMutationResult(
+            Succeeded: false,
+            currentMutation.Failure,
+            PreviousCurrentAbility: liveCurrentAbility,
+            CurrentAbility: null,
+            PreviousPotentialAbility: livePotentialAbility,
+            PotentialAbility: null,
+            rollback);
     }
 
     public PlayerValueMutationResult SetAmbition(
@@ -320,6 +450,19 @@ internal sealed class PlayerValueMutationService
             previousValue,
             VerifiedValue: null,
             rollback);
+
+    private static PlayerPaCaMutationResult FailedPaCa(
+        PlayerValueMutationFailure failure,
+        int? previousCurrentAbility = null,
+        int? previousPotentialAbility = null) =>
+        new(
+            Succeeded: false,
+            failure,
+            previousCurrentAbility,
+            CurrentAbility: null,
+            previousPotentialAbility,
+            PotentialAbility: null,
+            PlayerValueRollback.NotNeeded);
 
     private static bool IsPlayer(PersonCandidate player) => player.Facet == PersonFacet.Player;
 
