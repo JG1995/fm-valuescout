@@ -25,11 +25,15 @@ pub(crate) struct PreparedPlayerBoost {
     pub(super) player_uid: u32,
     pub(super) expected_current_ability: i64,
     pub(super) expected_potential_ability: i64,
-    pub(super) current_ability_increment: Option<i32>,
-    pub(super) target_current_ability: Option<i64>,
-    pub(super) expected_ambition: Option<i64>,
-    pub(super) expected_professionalism: Option<i64>,
-    pub(super) expected_determination: Option<i64>,
+    pub(super) operation: PreparedBoostOperation,
+}
+
+/// The one closed bridge operation a prepared boost requests, with the values Rust derived
+/// for it from the snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreparedBoostOperation {
+    CurrentAbility { increment: i32, target: i64 },
+    WonderkidMentality(MentalitySnapshot),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,21 +57,32 @@ impl PreparedPlayerBoost {
     }
 
     pub(super) fn bridge_operation(&self) -> PlayerBoostOperation {
-        match self.current_ability_increment {
-            Some(increment) => PlayerBoostOperation::CurrentAbility { increment },
-            None => PlayerBoostOperation::WonderkidMentality {
-                expected_ambition: self.expected_ambition.map(|value| value as i32),
-                expected_professionalism: self.expected_professionalism.map(|value| value as i32),
-                expected_determination: self.expected_determination.map(|value| value as i32),
-            },
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { increment, .. } => {
+                PlayerBoostOperation::CurrentAbility { increment }
+            }
+            PreparedBoostOperation::WonderkidMentality(expected) => {
+                PlayerBoostOperation::WonderkidMentality {
+                    expected_ambition: expected.ambition.map(|value| value as i32),
+                    expected_professionalism: expected.professionalism.map(|value| value as i32),
+                    expected_determination: expected.determination.map(|value| value as i32),
+                }
+            }
         }
     }
 
     fn operation_name(&self) -> &'static str {
-        if self.current_ability_increment.is_some() {
-            OPERATION_BOOST_CURRENT_ABILITY
-        } else {
-            OPERATION_WONDERKID_MENTALITY
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { .. } => OPERATION_BOOST_CURRENT_ABILITY,
+            PreparedBoostOperation::WonderkidMentality(_) => OPERATION_WONDERKID_MENTALITY,
+        }
+    }
+
+    /// The CA the bridge must read back once the operation is applied.
+    fn result_current_ability(&self) -> i64 {
+        match self.operation {
+            PreparedBoostOperation::CurrentAbility { target, .. } => target,
+            PreparedBoostOperation::WonderkidMentality(_) => self.expected_current_ability,
         }
     }
 }
@@ -205,11 +220,10 @@ fn prepare_current_ability_boost_with(
         player_uid: player.uid,
         expected_current_ability: player.current_ability,
         expected_potential_ability: player.potential_ability,
-        current_ability_increment: Some(increment as i32),
-        target_current_ability: Some(target),
-        expected_ambition: None,
-        expected_professionalism: None,
-        expected_determination: None,
+        operation: PreparedBoostOperation::CurrentAbility {
+            increment: increment as i32,
+            target,
+        },
     })
 }
 
@@ -246,11 +260,7 @@ pub(super) fn prepare_wonderkid_mentality_boost(
         player_uid: player.uid,
         expected_current_ability: player.current_ability,
         expected_potential_ability: player.potential_ability,
-        current_ability_increment: None,
-        target_current_ability: None,
-        expected_ambition: mentality.ambition,
-        expected_professionalism: mentality.professionalism,
-        expected_determination: mentality.determination,
+        operation: PreparedBoostOperation::WonderkidMentality(mentality),
     })
 }
 
@@ -305,21 +315,24 @@ pub(super) fn reconcile_verified_boost(
     let current = load_current_player_state(&tx, prepared)?;
     ensure_current_player_matches_prepared(&current, prepared)?;
 
-    if prepared.current_ability_increment.is_some() {
-        let current_ability = verified
-            .current_ability
-            .ok_or_else(unconfirmed_result_error)?;
-        tx.execute(
-            "UPDATE players SET ca = ?1 WHERE snapshot_id = ?2 AND uid = ?3",
-            params![
-                current_ability,
-                prepared.snapshot_id,
-                i64::from(prepared.player_uid)
-            ],
-        )
-        .map_err(database_sync_error)?;
-    } else {
-        reconcile_mentality(&tx, prepared, &verified, &current)?;
+    match prepared.operation {
+        PreparedBoostOperation::CurrentAbility { .. } => {
+            let current_ability = verified
+                .current_ability
+                .ok_or_else(unconfirmed_result_error)?;
+            tx.execute(
+                "UPDATE players SET ca = ?1 WHERE snapshot_id = ?2 AND uid = ?3",
+                params![
+                    current_ability,
+                    prepared.snapshot_id,
+                    i64::from(prepared.player_uid)
+                ],
+            )
+            .map_err(database_sync_error)?;
+        }
+        PreparedBoostOperation::WonderkidMentality(expected) => {
+            reconcile_mentality(&tx, prepared, expected, &verified, &current)?;
+        }
     }
 
     crate::features::player_metrics::potential_scores::replace_player(
@@ -528,11 +541,8 @@ fn verify_bridge_result(
     let previous_current_ability = required_result_value(result.previous_current_ability)?;
     let current_ability = required_result_value(result.current_ability)?;
     let potential_ability = required_result_value(result.potential_ability)?;
-    let expected_current_ability = prepared
-        .target_current_ability
-        .unwrap_or(prepared.expected_current_ability);
     if previous_current_ability != prepared.expected_current_ability
-        || current_ability != expected_current_ability
+        || current_ability != prepared.result_current_ability()
         || potential_ability != prepared.expected_potential_ability
     {
         return Err(unconfirmed_result_error());
@@ -545,38 +555,39 @@ fn verify_bridge_result(
         professionalism,
         previous_determination,
         determination,
-    ) = if prepared.current_ability_increment.is_some() {
-        if result.previous_ambition.is_some()
-            || result.ambition.is_some()
-            || result.previous_professionalism.is_some()
-            || result.professionalism.is_some()
-            || result.previous_determination.is_some()
-            || result.determination.is_some()
-        {
-            return Err(unconfirmed_result_error());
+    ) = match prepared.operation {
+        PreparedBoostOperation::CurrentAbility { .. } => {
+            if result.previous_ambition.is_some()
+                || result.ambition.is_some()
+                || result.previous_professionalism.is_some()
+                || result.professionalism.is_some()
+                || result.previous_determination.is_some()
+                || result.determination.is_some()
+            {
+                return Err(unconfirmed_result_error());
+            }
+            (None, None, None, None, None, None)
         }
-        (None, None, None, None, None, None)
-    } else {
-        (
-            prepared.expected_ambition,
+        PreparedBoostOperation::WonderkidMentality(expected) => (
+            expected.ambition,
             verify_mentality_result(
-                prepared.expected_ambition,
+                expected.ambition,
                 result.previous_ambition.map(i64::from),
                 result.ambition.map(i64::from),
             )?,
-            prepared.expected_professionalism,
+            expected.professionalism,
             verify_mentality_result(
-                prepared.expected_professionalism,
+                expected.professionalism,
                 result.previous_professionalism.map(i64::from),
                 result.professionalism.map(i64::from),
             )?,
-            prepared.expected_determination,
+            expected.determination,
             verify_mentality_result(
-                prepared.expected_determination,
+                expected.determination,
                 result.previous_determination.map(i64::from),
                 result.determination.map(i64::from),
             )?,
-        )
+        ),
     };
 
     Ok(VerifiedPlayerBoost {
@@ -681,6 +692,7 @@ fn ensure_current_player_matches_prepared(
 fn reconcile_mentality(
     tx: &Transaction<'_>,
     prepared: &PreparedPlayerBoost,
+    expected: MentalitySnapshot,
     verified: &VerifiedPlayerBoost,
     current: &CurrentPlayerState,
 ) -> Result<(), PlayerBoostError> {
@@ -693,26 +705,23 @@ fn reconcile_mentality(
         professionalism: known_mentality_value(&personality, "Professionalism"),
         determination: known_mentality_value(&attributes, "Determination"),
     };
-    if current_mentality.ambition != prepared.expected_ambition
-        || current_mentality.professionalism != prepared.expected_professionalism
-        || current_mentality.determination != prepared.expected_determination
-    {
+    if current_mentality != expected {
         return Err(snapshot_sync_error(
             "FM changed, but the snapshot no longer matches this boost. Load Data again.",
         ));
     }
 
-    if prepared.expected_ambition.is_some() {
+    if expected.ambition.is_some() {
         set_nullable_integer(&mut personality, "Ambition", verified.ambition);
     }
-    if prepared.expected_professionalism.is_some() {
+    if expected.professionalism.is_some() {
         set_nullable_integer(
             &mut personality,
             "Professionalism",
             verified.professionalism,
         );
     }
-    if prepared.expected_determination.is_some() {
+    if expected.determination.is_some() {
         set_nullable_integer(&mut attributes, "Determination", verified.determination);
     }
     let attributes_json = serde_json::to_string(&attributes).map_err(database_sync_error)?;
@@ -814,10 +823,10 @@ struct CurrentPlayerState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct MentalitySnapshot {
-    ambition: Option<i64>,
-    professionalism: Option<i64>,
-    determination: Option<i64>,
+pub(super) struct MentalitySnapshot {
+    pub(super) ambition: Option<i64>,
+    pub(super) professionalism: Option<i64>,
+    pub(super) determination: Option<i64>,
 }
 
 impl MentalitySnapshot {
@@ -1244,8 +1253,13 @@ mod tests {
         let prepared = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare CA boost");
 
-        assert_eq!(prepared.current_ability_increment, Some(5));
-        assert_eq!(prepared.target_current_ability, Some(155));
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::CurrentAbility {
+                increment: 5,
+                target: 155
+            }
+        );
         assert_eq!(prepared.source_request_id, "scan-player-1");
         assert_eq!(prepared.expected_current_ability, 150);
         assert_eq!(prepared.expected_potential_ability, 170);
@@ -1268,8 +1282,13 @@ mod tests {
             let prepared = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
                 .expect("prepare CA boost");
 
-            assert_eq!(prepared.current_ability_increment, Some(10));
-            assert_eq!(prepared.target_current_ability, Some(170));
+            assert_eq!(
+                prepared.operation,
+                super::PreparedBoostOperation::CurrentAbility {
+                    increment: 10,
+                    target: 170
+                }
+            );
         }
     }
 
@@ -1380,13 +1399,12 @@ mod tests {
                 .expect("prepare squad CA boost");
 
             assert_eq!(
-                prepared.current_ability_increment,
-                Some(increment),
+                prepared.operation,
+                super::PreparedBoostOperation::CurrentAbility {
+                    increment,
+                    target: ca + i64::from(increment)
+                },
                 "increment for age {age}, CA {ca}, PA {pa}"
-            );
-            assert_eq!(
-                prepared.target_current_ability,
-                Some(ca + i64::from(increment))
             );
         }
 
@@ -1440,7 +1458,10 @@ mod tests {
         let repeated = super::prepare_current_ability_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare repeat");
         assert_eq!(repeated.expected_current_ability, 155);
-        assert_eq!(repeated.target_current_ability, Some(160));
+        assert!(matches!(
+            repeated.operation,
+            super::PreparedBoostOperation::CurrentAbility { target: 160, .. }
+        ));
         assert_eq!(repeated.source_request_id, "scan-player-1");
     }
 
@@ -1486,9 +1507,14 @@ mod tests {
         let prepared = super::prepare_wonderkid_mentality_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare Wonderkid Mentality");
 
-        assert_eq!(prepared.expected_ambition, Some(10));
-        assert_eq!(prepared.expected_professionalism, Some(11));
-        assert_eq!(prepared.expected_determination, None);
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::WonderkidMentality(super::MentalitySnapshot {
+                ambition: Some(10),
+                professionalism: Some(11),
+                determination: None,
+            })
+        );
         assert_eq!(
             prepared.bridge_operation(),
             super::PlayerBoostOperation::WonderkidMentality {
@@ -1545,9 +1571,14 @@ mod tests {
         let prepared = super::prepare_wonderkid_mentality_boost(&fixture.conn, PLAYER_UID)
             .expect("prepare mixed known and unknown values");
 
-        assert_eq!(prepared.expected_ambition, Some(10));
-        assert_eq!(prepared.expected_professionalism, None);
-        assert_eq!(prepared.expected_determination, None);
+        assert_eq!(
+            prepared.operation,
+            super::PreparedBoostOperation::WonderkidMentality(super::MentalitySnapshot {
+                ambition: Some(10),
+                professionalism: None,
+                determination: None,
+            })
+        );
 
         super::reconcile_verified_boost(
             &mut fixture.conn,

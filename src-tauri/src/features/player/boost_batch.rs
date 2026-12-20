@@ -40,7 +40,7 @@ where
     F: FnOnce(&PreparedPlayerBoost) -> Result<BridgeBoostResult, PlayerBoostError>,
 {
     let _guard = acquire_player_boost_gate()?;
-    let prepared = prepare_player_boost(uid, db, prepare, None)?;
+    let prepared = prepare_player_boost(uid, db, prepare)?;
     match request_and_reconcile_player_boost(&prepared, db, request_bridge_boost) {
         Ok(result) => Ok(result),
         Err(error @ PlayerBoostError::SnapshotSync { .. }) => {
@@ -120,31 +120,51 @@ fn execute_squad_player_boost_under_guard<F, R>(
     _guard: &boost_gate::BoostGuard,
     prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
     mut request_bridge_boost: F,
-    mut on_progress: R,
+    on_progress: R,
 ) -> Result<SquadPlayerBoostResult, PlayerBoostError>
 where
     F: FnMut(&PreparedPlayerBoost) -> Result<BridgeBoostResult, PlayerBoostError>,
     R: FnMut(SquadPlayerBoostProgress) -> bool,
 {
-    let outcome = boost_batch::run(
-        || {
-            let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
-                kind: "databaseUnavailable".to_string(),
-                message: "could not read the current snapshot for this squad boost".to_string(),
-            })?;
-            capture_squad_player_boost_cohort(&conn)
-        },
-        |counts| {
-            let _ = on_progress(progress(counts));
-        },
-        |context, uid| prepare_player_boost(uid, db, prepare, Some(context)),
-        |context, _| ensure_squad_boost_context_is_current(db, context),
+    let cohort = capture_squad_cohort(db)?;
+    run_squad_phase(
+        db,
+        cohort,
+        prepare,
         |prepared| {
             request_and_reconcile_player_boost(&prepared, db, |prepared| {
                 request_bridge_boost(prepared)
             })
             .map(|_| ())
         },
+        on_progress,
+    )
+}
+
+/// Runs one squad phase over a captured managed-club cohort: each player is prepared under
+/// the writer after the captured context is re-checked, then executed outside it.
+fn run_squad_phase<P>(
+    db: &Db,
+    cohort: (PlayerBoostContext, Vec<i64>),
+    mut prepare: impl FnMut(&rusqlite::Connection, i64) -> Result<P, PlayerBoostError>,
+    execute: impl FnMut(P) -> Result<(), PlayerBoostError>,
+    mut on_progress: impl FnMut(SquadPlayerBoostProgress) -> bool,
+) -> Result<SquadPlayerBoostResult, PlayerBoostError> {
+    let outcome = boost_batch::run(
+        || Ok(cohort),
+        |counts| {
+            let _ = on_progress(progress(counts));
+        },
+        |context, uid| {
+            let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
+                kind: "databaseUnavailable".to_string(),
+                message: "could not read the current snapshot for this player boost".to_string(),
+            })?;
+            ensure_squad_boost_context(&conn, context)?;
+            prepare(&conn, uid)
+        },
+        |context, _| ensure_squad_boost_context_is_current(db, context),
+        execute,
         classify_squad_player_boost_failure,
         |context, _| mark_player_boost_recovery_required(db, context),
     )?;
@@ -156,6 +176,14 @@ where
         recovery_required: outcome.recovery_error.is_some(),
         recovery_message: outcome.recovery_error.map(|error| error.to_string()),
     })
+}
+
+fn capture_squad_cohort(db: &Db) -> Result<(PlayerBoostContext, Vec<i64>), PlayerBoostError> {
+    let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
+        kind: "databaseUnavailable".to_string(),
+        message: "could not read the current snapshot for this squad boost".to_string(),
+    })?;
+    capture_squad_player_boost_cohort(&conn)
 }
 
 fn progress(counts: BatchCounts) -> SquadPlayerBoostProgress {
@@ -221,15 +249,11 @@ fn prepare_player_boost(
     uid: i64,
     db: &Db,
     prepare: fn(&rusqlite::Connection, i64) -> Result<PreparedPlayerBoost, PlayerBoostError>,
-    expected_context: Option<&PlayerBoostContext>,
 ) -> Result<PreparedPlayerBoost, PlayerBoostError> {
     let conn = db.0.lock().map_err(|_| PlayerBoostError::Eligibility {
         kind: "databaseUnavailable".to_string(),
         message: "could not read the current snapshot for this player boost".to_string(),
     })?;
-    if let Some(expected_context) = expected_context {
-        ensure_squad_boost_context(&conn, expected_context)?;
-    }
     prepare(&conn, uid)
 }
 

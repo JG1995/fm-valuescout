@@ -404,6 +404,7 @@ mod tests {
         PlayerBoostRequestError, PlayerBoostResult, OPERATION_BOOST_CURRENT_ABILITY,
     };
     use crate::features::player::boost_gate::BOOST_TEST_GATE as PLAYER_BOOST_TEST_GATE;
+    use crate::features::player::service::PreparedBoostOperation;
     use crate::features::snapshot::commands as snapshot_commands;
     use crate::features::snapshot::ingest::ingest_dump_file;
     use crate::features::snapshot::service as snapshot_service;
@@ -528,13 +529,23 @@ mod tests {
         }
     }
 
+    fn ca_increment(prepared: &PreparedPlayerBoost) -> Option<i32> {
+        match prepared.operation {
+            PreparedBoostOperation::CurrentAbility { increment, .. } => Some(increment),
+            PreparedBoostOperation::WonderkidMentality(_) => None,
+        }
+    }
+
     fn verified_ca_result_for(prepared: &PreparedPlayerBoost) -> PlayerBoostResult {
+        let PreparedBoostOperation::CurrentAbility { target, .. } = prepared.operation else {
+            panic!("a CA result needs a prepared CA boost");
+        };
         PlayerBoostResult {
             operation: OPERATION_BOOST_CURRENT_ABILITY.to_string(),
             outcome: "verified".to_string(),
             rollback: "not-needed".to_string(),
             previous_current_ability: Some(prepared.expected_current_ability as i32),
-            current_ability: prepared.target_current_ability.map(|value| value as i32),
+            current_ability: Some(target as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
             previous_ambition: None,
             ambition: None,
@@ -546,6 +557,9 @@ mod tests {
     }
 
     fn verified_wonderkid_result_for(prepared: &PreparedPlayerBoost) -> PlayerBoostResult {
+        let PreparedBoostOperation::WonderkidMentality(expected) = prepared.operation else {
+            panic!("a Wonderkid result needs a prepared Wonderkid boost");
+        };
         let target =
             |value: Option<i64>| value.map(|value| if value <= 10 { 11 } else { value as i32 });
 
@@ -556,12 +570,12 @@ mod tests {
             previous_current_ability: Some(prepared.expected_current_ability as i32),
             current_ability: Some(prepared.expected_current_ability as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
-            previous_ambition: prepared.expected_ambition.map(|value| value as i32),
-            ambition: target(prepared.expected_ambition),
-            previous_professionalism: prepared.expected_professionalism.map(|value| value as i32),
-            professionalism: target(prepared.expected_professionalism),
-            previous_determination: prepared.expected_determination.map(|value| value as i32),
-            determination: target(prepared.expected_determination),
+            previous_ambition: expected.ambition.map(|value| value as i32),
+            ambition: target(expected.ambition),
+            previous_professionalism: expected.professionalism.map(|value| value as i32),
+            professionalism: target(expected.professionalism),
+            previous_determination: expected.determination.map(|value| value as i32),
+            determination: target(expected.determination),
         }
     }
 
@@ -615,7 +629,7 @@ mod tests {
             &db,
             service::prepare_current_ability_boost,
             |prepared| {
-                assert_eq!(prepared.current_ability_increment, Some(10));
+                assert_eq!(ca_increment(prepared), Some(10));
                 assert!(
                     db.0.try_lock().is_ok(),
                     "the database lock must not cover the bridge request"
@@ -791,7 +805,7 @@ mod tests {
             }
             bridge_calls
                 .borrow_mut()
-                .push((prepared.player_uid, prepared.current_ability_increment));
+                .push((prepared.player_uid, ca_increment(prepared)));
             Ok(verified_ca_result_for(prepared))
         })
         .expect("boost the frozen squad cohort");
@@ -956,7 +970,7 @@ mod tests {
                 ));
             }
             bridge_calls.borrow_mut().push(prepared.player_uid);
-            assert_eq!(prepared.current_ability_increment, None);
+            assert_eq!(ca_increment(prepared), None);
             Ok(verified_wonderkid_result_for(prepared))
         })
         .expect("apply Wonderkid Mentality to the frozen squad cohort");
