@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-20
+
+### Added
+
+- **Dynamic PA in Apply all boosts.** A new step between Wonderkid Mentality and the player CA boost grows the PA of young players who have reached their potential. A player aged 23 or younger whose CA is within 2 of his PA gains +1 to +6 PA from this season's minutes (from 900) and his average-rating percentile among players of his position, adjusted for league strength. His CA rises to the new PA. Players aged 20 or younger gain at most +6, 21–22 at most +4, and 23 at most +2, and no player gains more than +15 PA in one save. The confirmation explains the rules, and the outcome lists each player who grew with his old and new PA. The step needs a linked save with this season's stats loaded. Install the updated bridge plugin and run **Load Data** first: Apply all boosts will not start with the old plugin.
+
 ## [0.45.2] - 2026-12-13
 
 ### Fixed
