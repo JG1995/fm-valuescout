@@ -9,7 +9,7 @@ use super::boost_batch::{
     DynamicPaPhaseResult,
 };
 use super::boost_gate::{self, BOOST_TEST_GATE};
-use super::dynamic_pa::DynamicPaUnavailable;
+use super::dynamic_pa::{self, DynamicPaUnavailable};
 use super::service::{PlayerBoostError, PreparedBoostOperation, PreparedPlayerBoost};
 use crate::db::{migrations, Db};
 use crate::features::managed_club::service as managed_club_service;
@@ -262,6 +262,82 @@ fn repeated_runs_award_again_from_unchanged_statistics_until_the_lifetime_allowa
 }
 
 #[test]
+fn goals_assists_xg_personality_reputation_and_value_do_not_change_the_award() {
+    let _serial = BOOST_TEST_GATE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_temp_dir, db) = phase_db();
+    db.0.lock()
+        .expect("db lock")
+        .execute_batch(&format!(
+            "UPDATE player_moneyball_stats SET goals = 30, assists = 20, xg = 25.0
+             WHERE player_uid = {GROWER};
+             UPDATE players
+             SET personality_json = '{{\"Ambition\": 20, \"Professionalism\": 20}}',
+                 reputation_current = 9000, reputation_world = 9000,
+                 market_value_gbp = 90000000
+             WHERE uid = {GROWER};"
+        ))
+        .expect("change only the excluded fields");
+
+    let mut increments = Vec::new();
+    run_phase(&db, |prepared| {
+        if let PreparedBoostOperation::DynamicPa { increment, .. } = prepared.operation {
+            increments.push(increment);
+        }
+        Ok(verified_result_for(prepared))
+    });
+
+    assert_eq!(increments, [4]);
+}
+
+#[test]
+fn load_data_keeps_the_lifetime_accounting_and_another_save_has_its_own() {
+    let _serial = BOOST_TEST_GATE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (temp_dir, db) = phase_db();
+    run_phase(&db, |_| {
+        Err(PlayerBoostError::SnapshotSync {
+            message: "FM may have changed. Load Data again".to_string(),
+        })
+    });
+
+    let mut conn = db.0.lock().expect("db lock");
+    let mut dump: serde_json::Value =
+        serde_json::from_str(GOLDEN_FIXTURE).expect("parse golden fixture");
+    dump["gameDate"] = "2027-04-01".into();
+    let dump_path = temp_dir.path().join("later.json");
+    std::fs::write(&dump_path, dump.to_string()).expect("write later dump");
+    let later = ingest_dump_file(&mut conn, &dump_path).expect("Load Data again");
+    let save_id = snapshot_service::active_save_id(&conn).expect("active save");
+    let current: i64 = conn
+        .query_row(
+            "SELECT id FROM snapshots WHERE save_id = ?1 AND is_current = 1",
+            [save_id],
+            |row| row.get(0),
+        )
+        .expect("current snapshot");
+    assert_eq!(current, later.id);
+    assert_eq!(
+        dynamic_pa::reserved_pa(&conn, save_id, GROWER).expect("reserved growth"),
+        4,
+        "an unresolved attempt stays reserved across Load Data"
+    );
+
+    conn.execute(
+        "INSERT INTO saves (name, is_active) VALUES ('Another career', 0)",
+        [],
+    )
+    .expect("create another save");
+    let other_save = conn.last_insert_rowid();
+    assert_eq!(
+        dynamic_pa::reserved_pa(&conn, other_save, GROWER).expect("reserved growth"),
+        0
+    );
+}
+
+#[test]
 fn a_proven_no_write_releases_the_intent_and_the_phase_continues() {
     let _serial = BOOST_TEST_GATE
         .lock()
@@ -286,6 +362,26 @@ fn a_proven_no_write_releases_the_intent_and_the_phase_continues() {
     assert!(ledger(&db).is_empty());
     assert_eq!(abilities(&db, GROWER), (148, 150));
     assert!(!recovery_required(&db));
+}
+
+#[test]
+fn a_rejection_before_any_write_releases_the_intent_but_still_requires_load_data() {
+    let _serial = BOOST_TEST_GATE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_temp_dir, db) = phase_db();
+
+    let result = run_phase(&db, |_| {
+        Err(PlayerBoostError::Bridge {
+            kind: "rejected".to_string(),
+            message: "player was not found in the latest live scan; Load Data again".to_string(),
+        })
+    });
+
+    assert!(result.batch.recovery_required);
+    assert!(ledger(&db).is_empty());
+    assert_eq!(abilities(&db, GROWER), (148, 150));
+    assert!(recovery_required(&db));
 }
 
 #[test]

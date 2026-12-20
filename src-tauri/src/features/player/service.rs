@@ -2115,12 +2115,16 @@ mod tests {
             )),
             super::PlayerBoostError::Bridge { .. }
         ));
-        assert!(matches!(
-            super::map_bridge_error(PlayerBoostRequestError::Unconfirmed(
-                "player boost may have changed FM".to_string(),
-            )),
-            super::PlayerBoostError::SnapshotSync { .. }
-        ));
+        // Dynamic PA keeps its ledger intent only for these uncertain outcomes.
+        for uncertain in [
+            PlayerBoostRequestError::Unconfirmed("player boost may have changed FM".to_string()),
+            PlayerBoostRequestError::Timeout("no terminal bridge status".to_string()),
+        ] {
+            assert!(matches!(
+                super::map_bridge_error(uncertain),
+                super::PlayerBoostError::SnapshotSync { .. }
+            ));
+        }
     }
 
     #[test]

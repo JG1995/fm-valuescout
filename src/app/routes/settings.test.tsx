@@ -265,7 +265,9 @@ describe("Settings", () => {
     );
 
     expect(
-      await within(dialog).findByText("Growing PA and CA: 1 of 3 processed."),
+      await within(dialog).findByText(
+        "Growing PA and CA: 1 of 3 processed. 1 updated, 0 skipped, 0 failed.",
+      ),
     ).toBeInTheDocument();
     release();
     expect(await within(section).findByText(/^Completed:/)).toBeInTheDocument();

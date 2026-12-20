@@ -215,7 +215,7 @@ export function ManagedClubBoost({
               ) : null}
               <p>
                 {currentProgress
-                  ? `${phaseLabels[currentProgress.phase]}: ${currentProgress.processed} of ${currentProgress.total} processed.`
+                  ? `${phaseLabels[currentProgress.phase]}: ${currentProgress.processed} of ${currentProgress.total} processed. ${currentProgress.updated} updated, ${currentProgress.skipped} skipped, ${currentProgress.failed} failed.`
                   : "Preparing managed club boosts…"}
               </p>
             </div>

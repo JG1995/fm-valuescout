@@ -190,7 +190,8 @@ where
 }
 
 /// Persists the intent, asks the bridge, then records the verified pair with the ledger row.
-/// Only a proven no-write releases the intent; any other failure keeps it reserved.
+/// `map_bridge_error` reports every outcome that may have changed FM as `SnapshotSync`, so any
+/// other bridge error proves no write and releases the intent; an uncertain one keeps it.
 fn request_and_reconcile_dynamic_pa<F>(
     prepared: &PreparedDynamicPaBoost,
     db: &Db,
@@ -217,12 +218,12 @@ where
             service::reconcile_verified_dynamic_pa(&mut conn, prepared, &attempt_id, bridge_result)
                 .map(|_| ())
         }
-        Err(error @ PlayerBoostError::LiveValue { .. }) => {
+        Err(error @ PlayerBoostError::SnapshotSync { .. }) => Err(error),
+        Err(error) => {
             let conn = db.0.lock().map_err(|_| snapshot_sync())?;
             service::release_dynamic_pa_intent(&conn, prepared, &attempt_id)?;
             Err(error)
         }
-        Err(error) => Err(error),
     }
 }
 
