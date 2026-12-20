@@ -20,6 +20,8 @@ import type { SaveSummary } from "@/features/snapshot/types/save";
 import { staffKeys } from "@/features/staff/api/staff-keys";
 import {
   getManagedClubBoostIpcMockCalls,
+  holdManagedClubBoostInDynamicPa,
+  setManagedClubBoostDynamicPaUnavailable,
   setManagedClubBoostError,
   setManagedClubBoostRecoveryRequired,
 } from "@/testing/managed-club-boost-ipc-mock";
@@ -199,21 +201,107 @@ describe("Settings", () => {
     );
 
     const dialog = screen.getByRole("dialog", { name: "Apply all boosts?" });
-    expect(dialog).toHaveTextContent("Make all Wonderkids");
-    expect(dialog).toHaveTextContent(
+    const steps = within(dialog)
+      .getAllByRole("listitem")
+      .slice(0, 4)
+      .map((step) => step.textContent);
+    expect(steps).toEqual([
+      "Make all Wonderkids.",
+      "Grow eligible young players’ PA and CA from current-season performance.",
       "Boost all player CA towards PA by age 25, at most +20 each.",
+      "Apply the staff CA boost.",
+    ]);
+    const rules = within(dialog)
+      .getByText("How dynamic PA is worked out")
+      .closest("details");
+    expect(rules).not.toHaveAttribute("open");
+    expect(rules).toHaveTextContent(
+      "Players aged 23 or younger with CA within 2 of PA and at least 900 minutes this season.",
     );
-    expect(dialog).toHaveTextContent("staff CA boost");
+    expect(rules).toHaveTextContent(
+      "Growth by minutes: +1 from 900, +2 from 1,800, +3 from 2,700.",
+    );
+    expect(rules).toHaveTextContent(
+      "adjusted for league strength: ×0 below 50, ×1 from 50, ×1.5 from 75, ×2 from 90. Rounded up.",
+    );
+    expect(rules).toHaveTextContent(
+      "At most +6 at 20 or younger, +4 at 21–22, +2 at 23.",
+    );
+    expect(rules).toHaveTextContent(
+      "CA rises to the new PA. No player gains more than +15 PA in this save.",
+    );
+    expect(rules).toHaveTextContent(
+      "another run can award growth again from the same stats",
+    );
+    expect(dialog).toHaveTextContent("Cannot be undone.");
     await user.click(
       within(dialog).getByRole("button", { name: "Apply all boosts" }),
     );
 
     expect(
       await within(section).findByText(
-        "Completed: 7 updated, 2 skipped, 0 failed.",
+        "Completed: 9 updated, 3 skipped, 0 failed.",
       ),
     ).toBeInTheDocument();
+    expect(
+      within(section).getByText("Dynamic PA awarded to 2 players."),
+    ).toBeInTheDocument();
+    expect(within(section).queryByText(/Dynamic PA unavailable/)).toBeNull();
     expect(getManagedClubBoostIpcMockCalls()).toHaveLength(1);
+  });
+
+  it("names the dynamic PA phase while it runs", async () => {
+    const release = holdManagedClubBoostInDynamicPa();
+    const user = userEvent.setup();
+    renderWithProviders({ initialEntries: ["/settings"] });
+    const section = await screen.findByRole("region", { name: "All boosts" });
+
+    await user.click(
+      within(section).getByRole("button", { name: "Apply all boosts" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Apply all boosts?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply all boosts" }),
+    );
+
+    expect(
+      await within(dialog).findByText("Growing PA and CA: 1 of 3 processed."),
+    ).toBeInTheDocument();
+    release();
+    expect(await within(section).findByText(/^Completed:/)).toBeInTheDocument();
+  });
+
+  it("explains a dynamic PA phase without season stats as information, not failure", async () => {
+    setManagedClubBoostDynamicPaUnavailable("seasonStats");
+    const user = userEvent.setup();
+    renderWithProviders({ initialEntries: ["/settings"] });
+    const section = await screen.findByRole("region", { name: "All boosts" });
+
+    await user.click(
+      within(section).getByRole("button", { name: "Apply all boosts" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Apply all boosts?" }),
+      ).getByRole("button", { name: "Apply all boosts" }),
+    );
+
+    expect(
+      await within(section).findByText(
+        "Completed: 7 updated, 5 skipped, 0 failed.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText("Dynamic PA awarded to 0 players."),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText(
+        "Dynamic PA unavailable: current-season stats are required.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByRole("button", { name: "Apply all boosts" }),
+    ).toBeEnabled();
   });
 
   it("blocks a recovery retry until Load Data replaces the snapshot", async () => {

@@ -280,6 +280,16 @@ impl GroupRankings {
     pub(crate) fn percentile_of(&self, key: &str, value: Option<f64>) -> Option<u8> {
         self.percentile(statistic_index(key)?, value)
     }
+
+    /// Like `percentile_of`, but removes the neutral score assigned to a uniform population.
+    /// A rule that must reject flat rankings uses this instead of treating 50 as evidence.
+    pub(crate) fn varied_percentile_of(&self, key: &str, value: Option<f64>) -> Option<u8> {
+        let index = statistic_index(key)?;
+        let value = value.filter(|value| value.is_finite())?;
+        matches!(self.statistics[index], Ranking::Varied(_))
+            .then(|| self.statistics[index].percentile(value, lower_is_better(index)))
+            .flatten()
+    }
 }
 
 /// The rankings of the groups one request looks up, each resolved once so that scoring many
@@ -745,6 +755,29 @@ mod tests {
     #[test]
     fn an_empty_population_ranks_nobody() {
         assert_eq!(Ranking::from_sorted(&[]).percentile(1.0, false), None);
+    }
+
+    #[test]
+    fn a_uniform_rating_population_is_not_varied_evidence() {
+        let index = statistic_index("average_rating").expect("rating statistic");
+        let mut first = vec![f64::NAN; MONEYBALL_STATISTIC_KEYS.len()];
+        let mut second = first.clone();
+        first[index] = 7.0;
+        second[index] = 7.0;
+        let uniform = GroupRankings::rank(&[&first, &second]);
+
+        assert_eq!(uniform.percentile_of("average_rating", Some(7.0)), Some(50));
+        assert_eq!(
+            uniform.varied_percentile_of("average_rating", Some(7.0)),
+            None
+        );
+
+        second[index] = 8.0;
+        let varied = GroupRankings::rank(&[&first, &second]);
+        assert_eq!(
+            varied.varied_percentile_of("average_rating", Some(8.0)),
+            Some(100)
+        );
     }
 
     #[test]

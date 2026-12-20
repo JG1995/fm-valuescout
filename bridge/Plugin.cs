@@ -1217,6 +1217,7 @@ public class Plugin : BasePlugin
             PlayersFound = playersFound,
             Error = error,
             PlayerBoostsSupported = playerBoostsSupported,
+            DynamicPaBoostsSupported = playerBoostsSupported,
             StaffBoostsSupported = staffBoostsSupported,
             PlayerBoost = playerBoost,
             StaffBoost = staffBoost,

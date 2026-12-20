@@ -3,8 +3,11 @@ import { ChevronsUp } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button/button";
 import { Modal } from "@/components/ui/modal/modal";
+import { DYNAMIC_PA_RULES, SQUAD_CA_BOOST_RULES } from "@/utils/boost-rules";
+import { formatCount } from "@/utils/format";
 import { boostManagedClub } from "../api/boost-managed-club";
 import type {
+  DynamicPaUnavailableReason,
   ManagedClubBoostPhase,
   ManagedClubBoostProgress,
   ManagedClubBoostResult,
@@ -12,13 +15,52 @@ import type {
 
 const phaseLabels: Record<ManagedClubBoostPhase, string> = {
   wonderkids: "Making Wonderkids",
+  dynamicPa: "Growing PA and CA",
   playerCurrentAbility: "Boosting player CA",
   staffCurrentAbility: "Boosting staff CA",
 };
 
+const unavailableReasons: Record<DynamicPaUnavailableReason, string> = {
+  seasonStats: "current-season stats are required",
+  leagueBaseline: "no fully measured league to compare against",
+  evidenceUnreadable: "season stats could not be read",
+};
+
+function dynamicPaRuleLines() {
+  const { minutesBases, ratingMultipliers, ageCaps } = DYNAMIC_PA_RULES;
+  const oldestAge = ageCaps[ageCaps.length - 1].oldestAge;
+  const minutes = minutesBases
+    .map(({ minutes, base }) => `+${base} from ${formatCount(minutes)}`)
+    .join(", ");
+  const multipliers = ratingMultipliers
+    .map(({ percentile, multiplier }, index) =>
+      index === 0
+        ? `×${multiplier} below ${ratingMultipliers[1].percentile}`
+        : `×${multiplier} from ${percentile}`,
+    )
+    .join(", ");
+  const caps = ageCaps
+    .map(({ oldestAge: oldest, cap }, index) => {
+      if (index === 0) return `+${cap} at ${oldest} or younger`;
+      const youngest = ageCaps[index - 1].oldestAge + 1;
+      return `+${cap} at ${youngest === oldest ? oldest : `${youngest}–${oldest}`}`;
+    })
+    .join(", ");
+
+  return [
+    `Players aged ${oldestAge} or younger with CA within ${DYNAMIC_PA_RULES.maxGap} of PA and at least ${formatCount(minutesBases[0].minutes)} minutes this season.`,
+    `Growth by minutes: ${minutes}.`,
+    `Multiplied by his average-rating percentile in his position family, adjusted for league strength: ${multipliers}. Rounded up.`,
+    `At most ${caps}.`,
+    `CA rises to the new PA. No player gains more than +${DYNAMIC_PA_RULES.lifetimeAllowance} PA in this save.`,
+    "No calendar limit: another run can award growth again from the same stats.",
+  ];
+}
+
 function resultSummary(result: ManagedClubBoostResult) {
   const batches = [
     result.wonderkids,
+    result.dynamicPa,
     result.playerCurrentAbility,
     result.staffCurrentAbility,
   ].filter((batch) => batch !== null);
@@ -27,7 +69,13 @@ function resultSummary(result: ManagedClubBoostResult) {
   const failed = batches.reduce((total, batch) => total + batch.failed, 0);
   const recoveryRequired = batches.some((batch) => batch.recoveryRequired);
 
-  return { updated, skipped, failed, recoveryRequired };
+  return {
+    updated,
+    skipped,
+    failed,
+    recoveryRequired,
+    dynamicPa: result.dynamicPa,
+  };
 }
 
 export function ManagedClubBoost({
@@ -71,11 +119,9 @@ export function ManagedClubBoost({
       <div aria-live="polite">
         {summary ? (
           <div
-            className={
-              summary.recoveryRequired
-                ? "space-y-1 text-body-sm text-warning"
-                : "text-body-sm text-success"
-            }
+            className={`space-y-1 text-body-sm ${
+              summary.recoveryRequired ? "text-warning" : "text-success"
+            }`}
             role="status"
           >
             <p>
@@ -83,6 +129,18 @@ export function ManagedClubBoost({
               {summary.updated} updated, {summary.skipped} skipped,{" "}
               {summary.failed} failed.
             </p>
+            {summary.dynamicPa ? (
+              <p>
+                Dynamic PA awarded to {summary.dynamicPa.updated}{" "}
+                {summary.dynamicPa.updated === 1 ? "player" : "players"}.
+              </p>
+            ) : null}
+            {summary.dynamicPa?.unavailableReason ? (
+              <p className="text-on-surface-variant">
+                Dynamic PA unavailable:{" "}
+                {unavailableReasons[summary.dynamicPa.unavailableReason]}.
+              </p>
+            ) : null}
             {summary.recoveryRequired ? (
               <p>Load Data is required before another boost.</p>
             ) : null}
@@ -123,9 +181,27 @@ export function ManagedClubBoost({
         <div className="space-y-3 text-body-md text-on-surface-variant">
           <ol className="list-decimal space-y-1 pl-5">
             <li>Make all Wonderkids.</li>
-            <li>Boost all player CA towards PA by age 25, at most +20 each.</li>
+            <li>
+              Grow eligible young players’ PA and CA from current-season
+              performance.
+            </li>
+            <li>
+              Boost all player CA towards PA by age{" "}
+              {SQUAD_CA_BOOST_RULES.peakAge}, at most +
+              {SQUAD_CA_BOOST_RULES.maxIncrement} each.
+            </li>
             <li>Apply the staff CA boost.</li>
           </ol>
+          <details className="text-body-sm">
+            <summary className="cursor-pointer text-on-surface">
+              How dynamic PA is worked out
+            </summary>
+            <ul className="list-disc space-y-1 pt-2 pl-5">
+              {dynamicPaRuleLines().map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
           <p>Cannot be undone.</p>
           {boost.isPending ? (
             <div className="space-y-2 text-body-sm" aria-live="polite">

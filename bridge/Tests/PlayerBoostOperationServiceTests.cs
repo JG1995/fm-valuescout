@@ -40,6 +40,74 @@ public sealed class PlayerBoostOperationServiceTests
         Assert.Equal(123, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
     }
 
+    [Fact]
+    public void Boost_dynamic_pa_verifies_both_abilities_and_updates_the_live_index()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 148, pa: 150);
+        var service = CreateService(candidate);
+
+        var first = service.Execute(
+            DynamicPaRequest(expectedCa: 148, expectedPa: 150, increment: 4),
+            SupportedGameVersion,
+            reader,
+            reader);
+        var second = service.Execute(
+            DynamicPaRequest(expectedCa: 154, expectedPa: 154, increment: 2),
+            SupportedGameVersion,
+            reader,
+            reader);
+
+        Assert.True(first.Succeeded);
+        Assert.Equal(BridgeProtocol.OperationBoostDynamicPa, first.BoostResult!.Operation);
+        Assert.Equal((148, 150), (first.BoostResult.PreviousCurrentAbility, first.BoostResult.PreviousPotentialAbility));
+        Assert.Equal((154, 154), (first.BoostResult.CurrentAbility, first.BoostResult.PotentialAbility));
+        Assert.True(second.Succeeded);
+        Assert.Equal((156, 156), (second.BoostResult!.CurrentAbility, second.BoostResult.PotentialAbility));
+        Assert.Equal(156, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset));
+        Assert.Equal(156, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
+    }
+
+    [Fact]
+    public void Boost_dynamic_pa_rejects_a_live_gap_above_two_without_writing()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 147, pa: 150);
+        var service = CreateService(candidate);
+
+        var result = service.Execute(
+            DynamicPaRequest(expectedCa: 147, expectedPa: 150, increment: 4),
+            SupportedGameVersion,
+            reader,
+            reader);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PlayerBoostFailure.InvalidRequest, result.Failure);
+        Assert.Equal(147, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset));
+        Assert.Equal(150, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
+    }
+
+    [Fact]
+    public void Boost_dynamic_pa_restores_potential_when_the_current_ability_write_fails()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 148, pa: 150);
+        var service = CreateService(candidate);
+
+        var result = service.Execute(
+            DynamicPaRequest(expectedCa: 148, expectedPa: 150, increment: 4),
+            SupportedGameVersion,
+            reader,
+            new FailSecondUInt16WriteMemoryWriter(reader));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PlayerBoostFailure.MutationFailed, result.Failure);
+        Assert.Equal(BridgeProtocol.OperationBoostDynamicPa, result.BoostResult!.Operation);
+        Assert.Equal("failed", result.BoostResult.Outcome);
+        Assert.Equal("restored", result.BoostResult.Rollback);
+        Assert.Null(result.BoostResult.CurrentAbility);
+        Assert.Null(result.BoostResult.PotentialAbility);
+        Assert.Equal(148, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset));
+        Assert.Equal(150, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
+    }
+
     [Theory]
     [InlineData(3, 123)]
     [InlineData(20, 140)]
@@ -452,6 +520,24 @@ public sealed class PlayerBoostOperationServiceTests
             CurrentAbilityIncrement = increment,
         };
 
+    private static BridgeRequest DynamicPaRequest(
+        int expectedCa,
+        int expectedPa,
+        int increment,
+        string sourceRequestId = SourceRequestId) =>
+        new()
+        {
+            ProtocolVersion = BridgeProtocol.ProtocolVersion,
+            RequestId = "boost-dynamic-pa-1",
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            Operation = BridgeProtocol.OperationBoostDynamicPa,
+            SourceRequestId = sourceRequestId,
+            PlayerUid = PlayerUid,
+            ExpectedCurrentAbility = expectedCa,
+            ExpectedPotentialAbility = expectedPa,
+            PotentialAbilityIncrement = increment,
+        };
+
     private static BridgeRequest MentalityRequest(
         int? expectedAmbition = 10,
         int? expectedProfessionalism = 10,
@@ -551,6 +637,32 @@ public sealed class PlayerBoostOperationServiceTests
 
         public bool TryWriteUInt16(ulong address, ushort value, out int bytesWritten) =>
             _inner.TryWriteUInt16(address, value, out bytesWritten);
+    }
+
+    private sealed class FailSecondUInt16WriteMemoryWriter : IMemoryWriter
+    {
+        private readonly FakeMemoryReader _inner;
+        private int _uint16Writes;
+
+        public FailSecondUInt16WriteMemoryWriter(FakeMemoryReader inner)
+        {
+            _inner = inner;
+        }
+
+        public bool TryWriteByte(ulong address, byte value, out int bytesWritten) =>
+            _inner.TryWriteByte(address, value, out bytesWritten);
+
+        public bool TryWriteUInt16(ulong address, ushort value, out int bytesWritten)
+        {
+            _uint16Writes++;
+            if (_uint16Writes == 2)
+            {
+                bytesWritten = 0;
+                return false;
+            }
+
+            return _inner.TryWriteUInt16(address, value, out bytesWritten);
+        }
     }
 
     private sealed class WriteThenReportFailureMemoryWriter : IMemoryWriter

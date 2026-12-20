@@ -3,7 +3,9 @@ use tauri::State;
 
 use crate::blocking;
 use crate::db::Db;
+use crate::features::player::boost_batch::DynamicPaPhaseResult;
 use crate::features::player::commands::SquadPlayerBoostResultDto;
+use crate::features::player::dynamic_pa::DynamicPaUnavailable;
 use crate::features::player::service::PlayerBoostError;
 use crate::features::staff::commands::MyStaffBoostResultDto;
 use crate::features::staff::service::StaffBoostError;
@@ -16,6 +18,7 @@ use super::service::{
 #[serde(rename_all = "camelCase")]
 pub enum ManagedClubBoostPhase {
     Wonderkids,
+    DynamicPa,
     PlayerCurrentAbility,
     StaffCurrentAbility,
 }
@@ -24,6 +27,7 @@ impl From<ServicePhase> for ManagedClubBoostPhase {
     fn from(phase: ServicePhase) -> Self {
         match phase {
             ServicePhase::Wonderkids => Self::Wonderkids,
+            ServicePhase::DynamicPa => Self::DynamicPa,
             ServicePhase::PlayerCurrentAbility => Self::PlayerCurrentAbility,
             ServicePhase::StaffCurrentAbility => Self::StaffCurrentAbility,
         }
@@ -54,10 +58,46 @@ impl From<ManagedClubBoostProgress> for ManagedClubBoostProgressDto {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DynamicPaUnavailableReason {
+    SeasonStats,
+    LeagueBaseline,
+    EvidenceUnreadable,
+}
+
+impl From<DynamicPaUnavailable> for DynamicPaUnavailableReason {
+    fn from(reason: DynamicPaUnavailable) -> Self {
+        match reason {
+            DynamicPaUnavailable::SeasonStats => Self::SeasonStats,
+            DynamicPaUnavailable::LeagueBaseline => Self::LeagueBaseline,
+            DynamicPaUnavailable::EvidenceUnreadable => Self::EvidenceUnreadable,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicPaPhaseResultDto {
+    #[serde(flatten)]
+    pub batch: SquadPlayerBoostResultDto,
+    pub unavailable_reason: Option<DynamicPaUnavailableReason>,
+}
+
+impl From<DynamicPaPhaseResult> for DynamicPaPhaseResultDto {
+    fn from(result: DynamicPaPhaseResult) -> Self {
+        Self {
+            batch: result.batch.into(),
+            unavailable_reason: result.unavailable.map(Into::into),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedClubBoostResultDto {
     pub wonderkids: SquadPlayerBoostResultDto,
+    pub dynamic_pa: Option<DynamicPaPhaseResultDto>,
     pub player_current_ability: Option<SquadPlayerBoostResultDto>,
     pub staff_current_ability: Option<MyStaffBoostResultDto>,
 }
@@ -66,6 +106,7 @@ impl From<ManagedClubBoostResult> for ManagedClubBoostResultDto {
     fn from(result: ManagedClubBoostResult) -> Self {
         Self {
             wonderkids: result.wonderkids.into(),
+            dynamic_pa: result.dynamic_pa.map(Into::into),
             player_current_ability: result.player_current_ability.map(Into::into),
             staff_current_ability: result.staff_current_ability.map(Into::into),
         }
@@ -135,6 +176,10 @@ mod tests {
     fn serializes_the_combined_result_for_the_frontend_contract() {
         let result: ManagedClubBoostResultDto = ManagedClubBoostResult {
             wonderkids: player_result(),
+            dynamic_pa: Some(DynamicPaPhaseResult {
+                batch: player_result(),
+                unavailable: Some(DynamicPaUnavailable::LeagueBaseline),
+            }),
             player_current_ability: Some(player_result()),
             staff_current_ability: Some(MyStaffBoostResult {
                 updated: 1,
@@ -149,6 +194,9 @@ mod tests {
         let json = serde_json::to_value(result).expect("serialize result");
 
         assert_eq!(json["wonderkids"]["updated"], 1);
+        assert_eq!(json["dynamicPa"]["updated"], 1);
+        assert_eq!(json["dynamicPa"]["recoveryRequired"], false);
+        assert_eq!(json["dynamicPa"]["unavailableReason"], "leagueBaseline");
         assert_eq!(json["playerCurrentAbility"]["updated"], 1);
         assert_eq!(json["staffCurrentAbility"]["updated"], 1);
     }

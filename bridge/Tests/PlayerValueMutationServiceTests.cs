@@ -68,6 +68,78 @@ public sealed class PlayerValueMutationServiceTests
     }
 
     [Fact]
+    public void Set_dynamic_pa_writes_potential_before_current_and_verifies_both()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 148, pa: 150);
+        var writer = new RecordingMemoryWriter(reader);
+        var service = new PlayerValueMutationService(reader, writer, Layout);
+
+        var result = service.SetPotentialThenCurrentAbility(
+            candidate,
+            expectedCurrentAbility: 148,
+            expectedPotentialAbility: 150,
+            potentialAbilityIncrement: 4);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(PlayerValueMutationFailure.None, result.Failure);
+        Assert.Equal(PlayerValueRollback.NotNeeded, result.Rollback);
+        Assert.Equal((148, 150), (result.PreviousCurrentAbility, result.PreviousPotentialAbility));
+        Assert.Equal((154, 154), (result.CurrentAbility, result.PotentialAbility));
+        var potentialAddress = PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset;
+        var currentAddress = PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset;
+        Assert.Equal(new[] { potentialAddress, currentAddress }, writer.Writes.Select(write => write.Address));
+        Assert.Equal(154, ReadUInt16(reader, potentialAddress));
+        Assert.Equal(154, ReadUInt16(reader, currentAddress));
+    }
+
+    [Fact]
+    public void Set_dynamic_pa_restores_potential_after_a_verified_ca_readback_failure()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 148, pa: 150);
+        var currentAddress = PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset;
+        var recorder = new RecordingMemoryWriter(reader);
+        var writer = new CorruptAddressOnceMemoryWriter(recorder, currentAddress);
+        var service = new PlayerValueMutationService(reader, writer, Layout);
+
+        var result = service.SetPotentialThenCurrentAbility(
+            candidate,
+            expectedCurrentAbility: 148,
+            expectedPotentialAbility: 150,
+            potentialAbilityIncrement: 4);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(PlayerValueMutationFailure.ReadbackMismatch, result.Failure);
+        Assert.Equal(PlayerValueRollback.Restored, result.Rollback);
+        Assert.Equal(148, ReadUInt16(reader, currentAddress));
+        Assert.Equal(150, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
+    }
+
+    [Fact]
+    public void Set_dynamic_pa_keeps_the_raised_potential_when_ca_cannot_be_restored()
+    {
+        var (reader, candidate) = CreatePlayerMemory(ca: 148, pa: 150);
+        var currentAddress = PlayerBlockAddress + (ulong)Layout.CurrentAbilityOffset;
+        var recorder = new RecordingMemoryWriter(reader);
+        var writer = new CorruptThenRejectAddressMemoryWriter(recorder, currentAddress);
+        var service = new PlayerValueMutationService(reader, writer, Layout);
+
+        var result = service.SetPotentialThenCurrentAbility(
+            candidate,
+            expectedCurrentAbility: 148,
+            expectedPotentialAbility: 150,
+            potentialAbilityIncrement: 4);
+
+        // Lowering PA below a CA in an unknown state could leave CA above PA in FM.
+        Assert.False(result.Succeeded);
+        Assert.Equal(PlayerValueRollback.Unverified, result.Rollback);
+        Assert.Equal(155, ReadUInt16(reader, currentAddress));
+        Assert.Equal(154, ReadUInt16(reader, PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset));
+        Assert.Equal(
+            new[] { PlayerBlockAddress + (ulong)Layout.PotentialAbilityOffset, currentAddress },
+            recorder.Writes.Select(write => write.Address));
+    }
+
+    [Fact]
     public void Set_ambition_writes_the_raw_personality_byte()
     {
         var (reader, candidate) = CreatePlayerMemory(ambition: 8);
@@ -353,6 +425,66 @@ public sealed class PlayerValueMutationServiceTests
             }
 
             return _inner.TryWriteUInt16(address, value, out bytesWritten);
+        }
+    }
+
+    private sealed class CorruptAddressOnceMemoryWriter : IMemoryWriter
+    {
+        private readonly RecordingMemoryWriter _inner;
+        private readonly ulong _address;
+        private bool _corrupted;
+
+        public CorruptAddressOnceMemoryWriter(RecordingMemoryWriter inner, ulong address)
+        {
+            _inner = inner;
+            _address = address;
+        }
+
+        public bool TryWriteByte(ulong address, byte value, out int bytesWritten) =>
+            _inner.TryWriteByte(address, value, out bytesWritten);
+
+        public bool TryWriteUInt16(ulong address, ushort value, out int bytesWritten)
+        {
+            if (!_corrupted && address == _address)
+            {
+                _corrupted = true;
+                return _inner.TryWriteUInt16(address, unchecked((ushort)(value + 1)), out bytesWritten);
+            }
+
+            return _inner.TryWriteUInt16(address, value, out bytesWritten);
+        }
+    }
+
+    private sealed class CorruptThenRejectAddressMemoryWriter : IMemoryWriter
+    {
+        private readonly RecordingMemoryWriter _inner;
+        private readonly ulong _address;
+        private bool _corrupted;
+
+        public CorruptThenRejectAddressMemoryWriter(RecordingMemoryWriter inner, ulong address)
+        {
+            _inner = inner;
+            _address = address;
+        }
+
+        public bool TryWriteByte(ulong address, byte value, out int bytesWritten) =>
+            _inner.TryWriteByte(address, value, out bytesWritten);
+
+        public bool TryWriteUInt16(ulong address, ushort value, out int bytesWritten)
+        {
+            if (address != _address)
+            {
+                return _inner.TryWriteUInt16(address, value, out bytesWritten);
+            }
+
+            if (!_corrupted)
+            {
+                _corrupted = true;
+                return _inner.TryWriteUInt16(address, unchecked((ushort)(value + 1)), out bytesWritten);
+            }
+
+            bytesWritten = 0;
+            return false;
         }
     }
 

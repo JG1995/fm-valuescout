@@ -90,21 +90,41 @@ internal sealed class PlayerMutationIndex
         uint playerUid,
         int expectedCurrentAbility,
         int expectedPotentialAbility,
-        int currentAbility)
+        int currentAbility) =>
+        TryUpdateAbilities(
+            sourceRequestId,
+            playerUid,
+            expectedCurrentAbility,
+            expectedPotentialAbility,
+            currentAbility,
+            expectedPotentialAbility);
+
+    /// <summary>
+    /// Advances both cached abilities after one verified paired write. A failed update leaves the
+    /// existing index untouched for the caller to clear conservatively.
+    /// </summary>
+    public bool TryUpdateAbilities(
+        string sourceRequestId,
+        uint playerUid,
+        int expectedCurrentAbility,
+        int expectedPotentialAbility,
+        int currentAbility,
+        int potentialAbility)
     {
         if (!string.Equals(_sourceRequestId, sourceRequestId, StringComparison.Ordinal)
             || !_players.TryGetValue(playerUid, out var player)
             || player.Ca != expectedCurrentAbility
             || player.Pa != expectedPotentialAbility
             || currentAbility is < 1 or > 200
-            || currentAbility > expectedPotentialAbility)
+            || potentialAbility is < 1 or > 200
+            || currentAbility > potentialAbility)
         {
             return false;
         }
 
         var next = new Dictionary<uint, PersonCandidate>(_players)
         {
-            [playerUid] = player with { Ca = currentAbility },
+            [playerUid] = player with { Ca = currentAbility, Pa = potentialAbility },
         };
         _players = next;
         return true;

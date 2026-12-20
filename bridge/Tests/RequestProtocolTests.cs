@@ -275,6 +275,117 @@ public sealed class RequestProtocolTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public void Accept_preserves_the_closed_dynamic_pa_boost_preconditions(int increment)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-20T12:00:00Z");
+            WriteBoostRequest(
+                path,
+                new BridgeRequest
+                {
+                    ProtocolVersion = BridgeProtocol.ProtocolVersion,
+                    RequestId = "boost-dynamic-pa-1",
+                    CreatedAtUtc = now,
+                    Operation = BridgeProtocol.OperationBoostDynamicPa,
+                    SourceRequestId = "scan-1",
+                    PlayerUid = 42,
+                    ExpectedCurrentAbility = 148,
+                    ExpectedPotentialAbility = 150,
+                    PotentialAbilityIncrement = increment,
+                });
+
+            Assert.True(
+                RequestAcceptance.TryAccept(path, now, Ttl, out var request, out _, out _));
+            Assert.Equal(BridgeProtocol.OperationBoostDynamicPa, request.Operation);
+            Assert.Equal(increment, request.PotentialAbilityIncrement);
+            Assert.Null(request.CurrentAbilityIncrement);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 148, 150)]
+    [InlineData(7, 148, 150)]
+    [InlineData(4, 147, 150)]
+    [InlineData(4, 200, 200)]
+    public void Accept_rejects_dynamic_pa_outside_its_closed_preconditions(
+        int increment,
+        int expectedCa,
+        int expectedPa)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-20T12:00:00Z");
+            WriteBoostRequest(
+                path,
+                new BridgeRequest
+                {
+                    ProtocolVersion = BridgeProtocol.ProtocolVersion,
+                    RequestId = "boost-dynamic-pa-invalid",
+                    CreatedAtUtc = now,
+                    Operation = BridgeProtocol.OperationBoostDynamicPa,
+                    SourceRequestId = "scan-1",
+                    PlayerUid = 42,
+                    ExpectedCurrentAbility = expectedCa,
+                    ExpectedPotentialAbility = expectedPa,
+                    PotentialAbilityIncrement = increment,
+                });
+
+            Assert.False(
+                RequestAcceptance.TryAccept(path, now, Ttl, out _, out var reason, out _));
+            Assert.Contains("boost-dynamic-pa", reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Accept_rejects_the_dynamic_only_increment_on_a_single_field_boost()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = BridgePaths.GetRequestPath(dir);
+            var now = DateTimeOffset.Parse("2026-12-20T12:00:00Z");
+            WriteBoostRequest(
+                path,
+                new BridgeRequest
+                {
+                    ProtocolVersion = BridgeProtocol.ProtocolVersion,
+                    RequestId = "boost-ca-invalid-fields",
+                    CreatedAtUtc = now,
+                    Operation = BridgeProtocol.OperationBoostCurrentAbility,
+                    SourceRequestId = "scan-1",
+                    PlayerUid = 42,
+                    ExpectedCurrentAbility = 120,
+                    ExpectedPotentialAbility = 150,
+                    CurrentAbilityIncrement = 5,
+                    PotentialAbilityIncrement = 4,
+                });
+
+            Assert.False(
+                RequestAcceptance.TryAccept(path, now, Ttl, out _, out var reason, out _));
+            Assert.Contains("potentialAbilityIncrement", reason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void Accept_preserves_only_the_closed_staff_boost_preconditions()
     {

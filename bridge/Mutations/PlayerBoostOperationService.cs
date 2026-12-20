@@ -127,6 +127,12 @@ internal sealed class PlayerBoostOperationService
                 player,
                 live,
                 mutations),
+            BridgeProtocol.OperationBoostDynamicPa => ExecuteDynamicPa(
+                request,
+                sourceRequestId,
+                player,
+                live,
+                mutations),
             BridgeProtocol.OperationWonderkidMentality => ExecuteWonderkidMentality(
                 request,
                 player,
@@ -146,6 +152,7 @@ internal sealed class PlayerBoostOperationService
         PlayerValueMutationService mutations)
     {
         if (request.CurrentAbilityIncrement is not (>= 1 and <= 20)
+            || request.PotentialAbilityIncrement is not null
             || request.ExpectedAmbition is not null
             || request.ExpectedProfessionalism is not null
             || request.ExpectedDetermination is not null)
@@ -194,6 +201,60 @@ internal sealed class PlayerBoostOperationService
                 PreviousCurrentAbility = mutation.PreviousValue,
                 CurrentAbility = mutation.VerifiedValue,
                 PotentialAbility = live.PotentialAbility,
+            });
+    }
+
+    private PlayerBoostExecutionResult ExecuteDynamicPa(
+        BridgeRequest request,
+        string sourceRequestId,
+        PersonCandidate player,
+        LiveAbilityState live,
+        PlayerValueMutationService mutations)
+    {
+        if (request.PotentialAbilityIncrement is not (>= 1 and <= 6)
+            || request.CurrentAbilityIncrement is not null
+            || request.ExpectedAmbition is not null
+            || request.ExpectedProfessionalism is not null
+            || request.ExpectedDetermination is not null
+            || live.PotentialAbility >= MaxAbility
+            || live.PotentialAbility - live.CurrentAbility is < 0 or > 2)
+        {
+            return Failed(PlayerBoostFailure.InvalidRequest);
+        }
+
+        var mutation = mutations.SetPotentialThenCurrentAbility(
+            player,
+            live.CurrentAbility,
+            live.PotentialAbility,
+            request.PotentialAbilityIncrement.Value);
+        if (!mutation.Succeeded)
+        {
+            return FailedFromDynamicMutation(mutation);
+        }
+
+        if (mutation.CurrentAbility is not { } verifiedCurrentAbility
+            || mutation.PotentialAbility is not { } verifiedPotentialAbility
+            || !_index.TryUpdateAbilities(
+                sourceRequestId,
+                player.Uid,
+                live.CurrentAbility,
+                live.PotentialAbility,
+                verifiedCurrentAbility,
+                verifiedPotentialAbility))
+        {
+            _index.Clear();
+        }
+
+        return Succeeded(
+            new PlayerBoostResult
+            {
+                Operation = BridgeProtocol.OperationBoostDynamicPa,
+                Outcome = "verified",
+                Rollback = "not-needed",
+                PreviousCurrentAbility = mutation.PreviousCurrentAbility,
+                CurrentAbility = mutation.CurrentAbility,
+                PreviousPotentialAbility = mutation.PreviousPotentialAbility,
+                PotentialAbility = mutation.PotentialAbility,
             });
     }
 
@@ -440,6 +501,25 @@ internal sealed class PlayerBoostOperationService
             });
     }
 
+    private PlayerBoostExecutionResult FailedFromDynamicMutation(
+        PlayerPaCaMutationResult mutation)
+    {
+        var failure = mutation.Rollback == PlayerValueRollback.Unverified
+            ? PlayerBoostFailure.PartialRollbackUnverified
+            : MapMutationFailure(mutation.Failure);
+        return new PlayerBoostExecutionResult(
+            Succeeded: false,
+            failure,
+            new PlayerBoostResult
+            {
+                Operation = BridgeProtocol.OperationBoostDynamicPa,
+                Outcome = mutation.Rollback == PlayerValueRollback.Unverified ? "partial-unverified" : "failed",
+                Rollback = ToWireRollback(mutation.Rollback),
+                PreviousCurrentAbility = mutation.PreviousCurrentAbility,
+                PreviousPotentialAbility = mutation.PreviousPotentialAbility,
+            });
+    }
+
     private int? ChooseMentalityTarget(int? current) =>
         current is <= MentalityEligibilityMaximum
             ? _nextRandom(MentalityTargetMinimum, MentalityTargetMaximumExclusive)
@@ -617,6 +697,7 @@ internal sealed class PlayerBoostOperationService
             request.ExpectedDetermination);
         return request.Operation == BridgeProtocol.OperationWonderkidMentality
             && request.CurrentAbilityIncrement is null
+            && request.PotentialAbilityIncrement is null
             && IsOptionalMentality(expectations.Ambition)
             && IsOptionalMentality(expectations.Professionalism)
             && IsOptionalMentality(expectations.Determination)
@@ -637,6 +718,7 @@ internal sealed class PlayerBoostOperationService
         expectedCurrentAbility = request.ExpectedCurrentAbility ?? 0;
         expectedPotentialAbility = request.ExpectedPotentialAbility ?? 0;
         return (request.Operation == BridgeProtocol.OperationBoostCurrentAbility
+                || request.Operation == BridgeProtocol.OperationBoostDynamicPa
                 || request.Operation == BridgeProtocol.OperationWonderkidMentality)
             && !string.IsNullOrWhiteSpace(sourceRequestId)
             && playerUid != 0

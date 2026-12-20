@@ -16,6 +16,7 @@ pub const REQUEST_FILE_NAME: &str = "request.json";
 pub const DUMP_FILE_NAME: &str = "dump.json";
 pub const OPERATION_FULL_DUMP: &str = "full-dump";
 pub const OPERATION_BOOST_CURRENT_ABILITY: &str = "boost-current-ability";
+pub const OPERATION_BOOST_DYNAMIC_PA: &str = "boost-dynamic-pa";
 pub const OPERATION_BOOST_STAFF_CURRENT_ABILITY: &str = "boost-staff-current-ability";
 pub const OPERATION_WONDERKID_MENTALITY: &str = "wonderkid-mentality";
 pub const OPERATION_MOVE_SQUAD_PLAYERS: &str = "move-squad-players";
@@ -70,6 +71,8 @@ pub struct BridgeStatus {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_boosts_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_pa_boosts_supported: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_boost: Option<PlayerBoostResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +134,8 @@ pub struct PlayerBoostResult {
     pub current_ability: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub potential_ability: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_potential_ability: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_ambition: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,6 +223,9 @@ pub enum PlayerBoostOperation {
     CurrentAbility {
         increment: i32,
     },
+    DynamicPa {
+        increment: i32,
+    },
     WonderkidMentality {
         expected_ambition: Option<i32>,
         expected_professionalism: Option<i32>,
@@ -239,6 +247,8 @@ struct PlayerBoostRequest {
     expected_potential_ability: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     current_ability_increment: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    potential_ability_increment: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     expected_ambition: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -595,7 +605,7 @@ pub fn request_player_boost(
     )?;
     let _bridge_request_guard = acquire_bridge_request_guard(bridge_directory)
         .map_err(PlayerBoostRequestError::Unavailable)?;
-    ensure_player_boost_is_available(bridge_directory)?;
+    ensure_player_boost_is_available(bridge_directory, &operation)?;
 
     let request_id = new_request_id();
     let request = PlayerBoostRequest::from_operation(
@@ -818,12 +828,22 @@ impl PlayerBoostRequest {
         let (
             operation,
             current_ability_increment,
+            potential_ability_increment,
             expected_ambition,
             expected_professionalism,
             expected_determination,
         ) = match operation {
             PlayerBoostOperation::CurrentAbility { increment } => (
                 OPERATION_BOOST_CURRENT_ABILITY.to_string(),
+                Some(increment),
+                None,
+                None,
+                None,
+                None,
+            ),
+            PlayerBoostOperation::DynamicPa { increment } => (
+                OPERATION_BOOST_DYNAMIC_PA.to_string(),
+                None,
                 Some(increment),
                 None,
                 None,
@@ -835,6 +855,7 @@ impl PlayerBoostRequest {
                 expected_determination,
             } => (
                 OPERATION_WONDERKID_MENTALITY.to_string(),
+                None,
                 None,
                 expected_ambition,
                 expected_professionalism,
@@ -853,6 +874,7 @@ impl PlayerBoostRequest {
             expected_current_ability,
             expected_potential_ability,
             current_ability_increment,
+            potential_ability_increment,
             expected_ambition,
             expected_professionalism,
             expected_determination,
@@ -892,6 +914,21 @@ fn validate_player_boost_request(
         PlayerBoostOperation::CurrentAbility { .. } => {
             return Err(PlayerBoostRequestError::WriteFailed(
                 "current ability increment must be 1 through 20".to_string(),
+            ));
+        }
+        PlayerBoostOperation::DynamicPa { increment: 1..=6 } => {
+            if !(0..=2).contains(&(expected_potential_ability - expected_current_ability))
+                || expected_potential_ability >= 200
+            {
+                return Err(PlayerBoostRequestError::WriteFailed(
+                    "dynamic PA growth requires PA below 200 and CA zero through two points below PA"
+                        .to_string(),
+                ));
+            }
+        }
+        PlayerBoostOperation::DynamicPa { .. } => {
+            return Err(PlayerBoostRequestError::WriteFailed(
+                "potential ability increment must be 1 through 6".to_string(),
             ));
         }
         PlayerBoostOperation::WonderkidMentality {
@@ -957,15 +994,40 @@ fn validate_staff_boost_request(
 
 fn ensure_player_boost_is_available(
     bridge_directory: &Path,
+    operation: &PlayerBoostOperation,
 ) -> Result<(), PlayerBoostRequestError> {
     let status = read_bridge_status(bridge_directory).map_err(PlayerBoostRequestError::from)?;
-    if status.player_boosts_supported != Some(true) {
-        return Err(PlayerBoostRequestError::Unavailable(
-            "Load Data again before using player boosts".to_string(),
-        ));
+    let supported = match operation {
+        PlayerBoostOperation::DynamicPa { .. } => status.dynamic_pa_boosts_supported == Some(true),
+        PlayerBoostOperation::CurrentAbility { .. }
+        | PlayerBoostOperation::WonderkidMentality { .. } => {
+            status.player_boosts_supported == Some(true)
+        }
+    };
+    if !supported {
+        let message = match operation {
+            PlayerBoostOperation::DynamicPa { .. } => {
+                "Update the bridge plugin and Load Data before using dynamic PA boosts"
+            }
+            PlayerBoostOperation::CurrentAbility { .. }
+            | PlayerBoostOperation::WonderkidMentality { .. } => {
+                "Load Data again before using player boosts"
+            }
+        };
+        return Err(PlayerBoostRequestError::Unavailable(message.to_string()));
     }
 
     Ok(())
+}
+
+/// Confirms the named paired operation before Apply all boosts can run an earlier phase.
+pub fn ensure_dynamic_pa_boost_is_available_from_local_app_data(
+) -> Result<(), PlayerBoostRequestError> {
+    let bridge_directory = resolve_bridge_directory().map_err(PlayerBoostRequestError::from)?;
+    ensure_player_boost_is_available(
+        &bridge_directory,
+        &PlayerBoostOperation::DynamicPa { increment: 1 },
+    )
 }
 
 fn ensure_staff_boost_is_available(bridge_directory: &Path) -> Result<(), StaffBoostRequestError> {
@@ -2430,6 +2492,29 @@ mod tests {
     }
 
     #[test]
+    fn player_boost_request_accepts_only_closed_dynamic_pa_preconditions() {
+        let validate = |ca, pa, increment| {
+            super::validate_player_boost_request(
+                "scan-1",
+                77,
+                ca,
+                pa,
+                &PlayerBoostOperation::DynamicPa { increment },
+            )
+        };
+
+        for increment in [1, 6] {
+            validate(148, 150, increment).expect("closed increment and gap");
+        }
+        for (ca, pa, increment) in [(148, 150, 0), (148, 150, 7), (147, 150, 4), (200, 200, 4)] {
+            assert!(
+                validate(ca, pa, increment).is_err(),
+                "dynamic request {ca}/{pa} +{increment} must be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn player_boost_request_serializes_only_the_closed_ca_operation_fields() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let request = PlayerBoostRequest::from_operation(
@@ -2453,6 +2538,32 @@ mod tests {
         assert_eq!(value["expectedPotentialAbility"], 172);
         assert_eq!(value["currentAbilityIncrement"], 5);
         assert_eq!(value["playerDatabaseScope"], PLAYER_DATABASE_SCOPE_MEN);
+        assert!(value.get("expectedAmbition").is_none());
+        assert!(value.get("expectedProfessionalism").is_none());
+        assert!(value.get("expectedDetermination").is_none());
+    }
+
+    #[test]
+    fn player_boost_request_serializes_only_the_closed_paired_dynamic_pa_fields() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let request = PlayerBoostRequest::from_operation(
+            "boost-dynamic-pa-1".to_string(),
+            "scan-1".to_string(),
+            77,
+            148,
+            150,
+            PlayerBoostOperation::DynamicPa { increment: 4 },
+        );
+
+        write_player_boost_request(temp_dir.path(), &request).expect("write boost request");
+
+        let json = fs::read_to_string(request_path(temp_dir.path())).expect("read boost request");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("parse boost request");
+        assert_eq!(value["operation"], OPERATION_BOOST_DYNAMIC_PA);
+        assert_eq!(value["expectedCurrentAbility"], 148);
+        assert_eq!(value["expectedPotentialAbility"], 150);
+        assert_eq!(value["potentialAbilityIncrement"], 4);
+        assert!(value.get("currentAbilityIncrement").is_none());
         assert!(value.get("expectedAmbition").is_none());
         assert!(value.get("expectedProfessionalism").is_none());
         assert!(value.get("expectedDetermination").is_none());
@@ -2587,6 +2698,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: Some(supported),
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: None,
             staff_boost: None,
@@ -2731,6 +2843,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: Some(true),
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: None,
             staff_boost: None,
@@ -2870,6 +2983,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: Some(true),
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: None,
             staff_boost: None,
@@ -3028,6 +3142,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: Some(supported),
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: Some(supported),
             staff_boost: None,
@@ -3297,6 +3412,36 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_pa_requires_its_named_capability_before_writing_a_request() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        write_player_boost_status_fixture(
+            temp_dir.path(),
+            "ready",
+            Some("scan-1"),
+            None,
+            true,
+            None,
+        );
+
+        let error = request_player_boost(
+            temp_dir.path(),
+            "scan-1",
+            77,
+            148,
+            150,
+            PlayerBoostOperation::DynamicPa { increment: 4 },
+            DumpWaitConfig {
+                timeout: Duration::from_millis(100),
+                poll_interval: Duration::from_millis(10),
+            },
+        )
+        .expect_err("older bridge without the named operation must be rejected");
+
+        assert!(matches!(error, PlayerBoostRequestError::Unavailable(_)));
+        assert!(!request_path(temp_dir.path()).exists());
+    }
+
+    #[test]
     fn bridge_requests_for_the_same_directory_cannot_overwrite_each_other() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let _guard = acquire_bridge_request_guard(temp_dir.path()).expect("hold bridge request");
@@ -3505,6 +3650,7 @@ mod tests {
                     previous_current_ability: Some(99),
                     current_ability: None,
                     potential_ability: Some(172),
+                    previous_potential_ability: None,
                     previous_ambition: None,
                     ambition: None,
                     previous_professionalism: None,
@@ -3595,6 +3741,7 @@ mod tests {
                 previous_current_ability: Some(99),
                 current_ability: None,
                 potential_ability: Some(172),
+                previous_potential_ability: None,
                 previous_ambition: None,
                 ambition: None,
                 previous_professionalism: None,
@@ -3647,6 +3794,7 @@ mod tests {
             players_found,
             error: error.map(str::to_string),
             player_boosts_supported: None,
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: None,
             staff_boost: None,
@@ -3682,6 +3830,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: Some(player_boosts_supported),
+            dynamic_pa_boosts_supported: None,
             player_boost,
             staff_boosts_supported: None,
             staff_boost: None,
@@ -3718,6 +3867,7 @@ mod tests {
             players_found: None,
             error: error.map(str::to_string),
             player_boosts_supported: None,
+            dynamic_pa_boosts_supported: None,
             player_boost: None,
             staff_boosts_supported: Some(staff_boosts_supported),
             staff_boost,
@@ -3761,6 +3911,7 @@ mod tests {
             previous_current_ability: Some(previous_current_ability),
             current_ability: Some(current_ability),
             potential_ability: Some(potential_ability),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,

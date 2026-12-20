@@ -8,8 +8,18 @@ type BatchBoostResult = {
 
 export type ManagedClubBoostPhase =
   | "wonderkids"
+  | "dynamicPa"
   | "playerCurrentAbility"
   | "staffCurrentAbility";
+
+export type DynamicPaUnavailableReason =
+  | "seasonStats"
+  | "leagueBaseline"
+  | "evidenceUnreadable";
+
+type DynamicPaBoostResult = BatchBoostResult & {
+  unavailableReason: DynamicPaUnavailableReason | null;
+};
 
 export type ManagedClubBoostProgress = {
   phase: ManagedClubBoostPhase;
@@ -22,6 +32,7 @@ export type ManagedClubBoostProgress = {
 
 export type ManagedClubBoostResult = {
   wonderkids: BatchBoostResult;
+  dynamicPa: DynamicPaBoostResult | null;
   playerCurrentAbility: BatchBoostResult | null;
   staffCurrentAbility: BatchBoostResult | null;
 };

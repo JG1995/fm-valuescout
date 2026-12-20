@@ -520,6 +520,7 @@ mod tests {
             previous_current_ability: Some(150),
             current_ability: Some(160),
             potential_ability: Some(170),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,
@@ -532,7 +533,8 @@ mod tests {
     fn ca_increment(prepared: &PreparedPlayerBoost) -> Option<i32> {
         match prepared.operation {
             PreparedBoostOperation::CurrentAbility { increment, .. } => Some(increment),
-            PreparedBoostOperation::WonderkidMentality(_) => None,
+            PreparedBoostOperation::DynamicPa { .. }
+            | PreparedBoostOperation::WonderkidMentality(_) => None,
         }
     }
 
@@ -547,6 +549,7 @@ mod tests {
             previous_current_ability: Some(prepared.expected_current_ability as i32),
             current_ability: Some(target as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
+            previous_potential_ability: None,
             previous_ambition: None,
             ambition: None,
             previous_professionalism: None,
@@ -570,6 +573,7 @@ mod tests {
             previous_current_ability: Some(prepared.expected_current_ability as i32),
             current_ability: Some(prepared.expected_current_ability as i32),
             potential_ability: Some(prepared.expected_potential_ability as i32),
+            previous_potential_ability: None,
             previous_ambition: expected.ambition.map(|value| value as i32),
             ambition: target(expected.ambition),
             previous_professionalism: expected.professionalism.map(|value| value as i32),

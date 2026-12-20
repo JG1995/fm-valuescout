@@ -39,7 +39,8 @@ Dump schema v12 remains unchanged by the shared protocol-v1 request file, which 
 
 | Operation | Required action fields | Bridge rule |
 | --- | --- | --- |
-| `boost-current-ability` | `sourceRequestId`, `playerUid`, expected CA/PA, `currentAbilityIncrement` | Increment must be `5` or `10`; bridge caps live CA at live PA and `200` |
+| `boost-current-ability` | `sourceRequestId`, `playerUid`, expected CA/PA, `currentAbilityIncrement` | Increment `1..20`; bridge caps live CA at live PA and `200` |
+| `boost-dynamic-pa` | `sourceRequestId`, `playerUid`, expected CA/PA, `potentialAbilityIncrement` | Increment `1..6`; expected and live CA `0..2` below PA, PA below `200`; writes PA then CA to the new PA |
 | `wonderkid-mentality` | `sourceRequestId`, `playerUid`, expected CA/PA, nullable expected Ambition/Professionalism/Determination | At least one known field must be `1..10`; the bridge generates its `11..20` target itself |
 | `boost-staff-current-ability` | `sourceRequestId`, `staffUid`, expected CA/PA | Bridge adds exactly `10` and caps live CA at live PA and `200`; no increment or target is accepted |
 
@@ -47,7 +48,7 @@ For Wonderkid Mentality, a `null` expected field means the source snapshot did n
 
 `sourceRequestId` binds the action to the plugin's separate in-memory player or staff candidate index. The indexes are replaced only after a successful live dump and are absent after a snapshot-backed scan or plugin restart. Manual force scans receive a distinct source request ID each time. Requests never carry memory addresses, field selectors, or arbitrary target values.
 
-`status.json` may add `playerBoostsSupported` and `playerBoost`, plus `staffBoostsSupported` and `staffBoost`. Results report only verified CA/PA or mentality values plus rollback state. They contain no UID, address, raw bytes, or process path. `staffBoostsSupported` is true only while the bridge holds a live candidate index from a scan of the running FM27 game that passed the layout fit check. Existing full-dump readers can ignore these optional fields.
+`status.json` may add `playerBoostsSupported`, `dynamicPaBoostsSupported`, and `playerBoost`, plus `staffBoostsSupported` and `staffBoost`. `dynamicPaBoostsSupported` marks a plugin that accepts `boost-dynamic-pa`; its results also report the previous PA. Results report only verified CA/PA or mentality values plus rollback state. They contain no UID, address, raw bytes, or process path. `staffBoostsSupported` is true only while the bridge holds a live candidate index from a scan of the running FM27 game that passed the layout fit check. Existing full-dump readers can ignore these optional fields.
 
 ## Player object
 
