@@ -1,4 +1,5 @@
 mod blocking;
+mod boost_batch;
 mod db;
 mod features;
 #[cfg(test)]

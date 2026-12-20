@@ -16,7 +16,7 @@ const MENTALITY_TARGET_MINIMUM: i64 = 11;
 const MENTALITY_TARGET_MAXIMUM: i64 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedPlayerBoost {
+pub(crate) struct PreparedPlayerBoost {
     pub(super) snapshot_id: i64,
     pub(super) snapshot_context_token: String,
     pub(super) save_id: i64,
@@ -73,7 +73,7 @@ impl PreparedPlayerBoost {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct VerifiedPlayerBoost {
+pub(crate) struct VerifiedPlayerBoost {
     pub(super) snapshot_id: i64,
     pub(super) operation: String,
     pub(super) previous_current_ability: Option<i64>,
